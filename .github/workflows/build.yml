@@ -54,6 +54,9 @@ jobs:
       - name: Restore Rust build cache
         uses: Swatinem/rust-cache@v2
 
+      - name: Check release script syntax
+        run: bash -n packaging/publish-test-release.sh && bash -n packaging/sign-release.sh
+
       - name: Test applet and privileged installer
         run: cargo test --release --locked --bins
 
