@@ -18,7 +18,6 @@ pub struct AppModel {
     updates_open: bool,
     update_pending: bool,
     update_result: Option<Result<Option<crate::updates::Release>, String>>,
-    private_test: bool,
     copy_requested: bool,
     update_installing: bool,
     update_confirm: bool,
@@ -533,7 +532,7 @@ impl cosmic::Application for AppModel {
                         self.update_installing = true;
                         self.install_result = None;
                         let tag = release.tag_name.clone();
-                        let private = self.private_test;
+                        let private = self.prefs.private_test;
                         return Task::perform(crate::upgrade::install(tag, private), |result| cosmic::Action::App(Message::UpgradeFinished(result)));
                     }
                 }
@@ -555,15 +554,18 @@ impl cosmic::Application for AppModel {
                 }
             }
             Message::TogglePrivateTest => {
-                if !self.update_pending && !self.update_installing && !self.update_confirm {
-                    self.private_test = !self.private_test;
+                if !self.update_pending && !self.update_installing && !self.update_confirm && !matches!(self.install_result, Some(Ok(_))) {
+                    self.prefs.private_test = !self.prefs.private_test;
                     self.update_result = None;
+                    self.last_update_notice = None;
+                    self.save_preferences();
+                    if self.prefs.auto_updates { return self.update(Message::CheckUpdates); }
                 }
             }
             Message::CheckUpdates => {
                 if self.update_pending || self.update_installing || self.update_confirm || matches!(self.install_result, Some(Ok(_))) { return Task::none(); }
                 self.update_pending = true;
-                let private = self.private_test;
+                let private = self.prefs.private_test;
                 return Task::perform(crate::updates::check(private), |result| cosmic::Action::App(Message::UpdateResult(result)));
             }
             Message::UpdateResult(result) => {
@@ -926,8 +928,8 @@ impl AppModel {
             .push(widget::settings::item("Automatic update checks", widget::toggler(self.prefs.auto_updates).on_toggle(|_| Message::ToggleAutoUpdates)))
             .push(widget::settings::item("Update notifications", widget::toggler(self.prefs.notify_updates).on_toggle(|_| Message::ToggleUpdateNotices)))
             .push(widget::text::caption("Automatic checks run at startup and every six hours. Updates are never installed automatically."))
-            .push(widget::settings::item("Private pre-release testing", widget::toggler(self.private_test).on_toggle(|_| Message::TogglePrivateTest)))
-            .push(widget::text::caption("Private testing uses your existing GitHub CLI login. Public checks need no login."));
+            .push(widget::settings::item("Private pre-release testing", widget::toggler(self.prefs.private_test).on_toggle(|_| Message::TogglePrivateTest)))
+            .push(widget::text::caption("Private testing uses your existing GitHub CLI login. This choice is saved. Public checks need no login."));
         let mut check = widget::button::standard(if self.update_pending { "Checking..." } else { "Check for updates" });
         if !self.update_pending && !self.update_installing && !self.update_confirm && !matches!(self.install_result, Some(Ok(_))) { check = check.on_press(Message::CheckUpdates); }
         options = options.push(check);
@@ -959,7 +961,7 @@ impl AppModel {
                         }
                     }
                     if !self.update_installing && !matches!(self.install_result, Some(Ok(_))) {
-                    if let Some(command) = crate::updates::install_command(release, self.private_test, self.uninstall_command.as_deref().unwrap_or_default()) {
+                    if let Some(command) = crate::updates::install_command(release, self.prefs.private_test, self.uninstall_command.as_deref().unwrap_or_default()) {
                         options = options.push(widget::button::standard("Copy installation command").on_press(Message::CopyCommand(command)));
                     }
                     }
