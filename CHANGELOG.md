@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.8
+
+- Add a maintainer-only local publisher that verifies the exact successful build and signs its manifest before publishing an experimental release.
+- Retain the signing key on the maintainer's computer; no GitHub signing secret is required.
+- Restrict graphical rollback to v0.9.7 or later to retain the hardened installer.
+- Prepare end-to-end validation of protected graphical upgrades.
+
 ## 0.9.7
 
 - Add a dedicated Debian installation helper invoked with administrator authentication.
