@@ -9,7 +9,11 @@ if [[ "${1:-}" == "--dry-run" ]]; then
     shift
 fi
 
-PACKAGES="${1:-$BASE/../packages}"
+if [[ $# -gt 1 ]]; then
+    echo "Usage: $0 [--dry-run] [packages-directory]" >&2
+    exit 2
+fi
+PACKAGES="$(realpath "${1:-$BASE/../packages}")"
 MONITOR_VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' "$BASE/Cargo.toml" | head -n 1)
 ARCH=$(uname -m)
 
@@ -33,22 +37,30 @@ echo "Distribution: $PRETTY_NAME"
 echo "Architecture: $ARCH"
 echo
 
+# Stage the selected package in a private directory. Do not trust a
+# public key or executable recipe supplied with the downloaded packages.
+umask 077
+WORK=$(mktemp -d)
+trap 'rm -rf -- "$WORK"' EXIT
+
 verify() {
-    local file="$1"
-    local expected actual
-
-    test -f "$file"
-    test -f "$file.sha256"
-
-    expected=$(awk 'NR==1 {print $1}' "$file.sha256")
-    actual=$(sha256sum "$file" | cut -d' ' -f1)
-
-    if [[ "$expected" != "$actual" ]]; then
-        echo "Checksum verification failed!"
-        exit 1
-    fi
-
-    echo "Checksum verified: $(basename "$file")"
+    local file="$1" name expected actual
+    name=$(basename "$file")
+    for item in "$file" "$PACKAGES/SHA256SUMS" "$PACKAGES/SHA256SUMS.sig"; do
+        [[ -f "$item" && ! -L "$item" ]] || { echo "Missing or invalid file: $item" >&2; exit 1; }
+    done
+    cp -- "$file" "$WORK/$name"
+    cp -- "$PACKAGES/SHA256SUMS" "$PACKAGES/SHA256SUMS.sig" "$WORK/"
+    openssl pkeyutl -verify -rawin -pubin \
+        -inkey "$BASE/resources/release-signing-public.pem" \
+        -in "$WORK/SHA256SUMS" -sigfile "$WORK/SHA256SUMS.sig"
+    expected=$(awk -v name="$name" '$2 == name && NF == 2 { print $1 }' "$WORK/SHA256SUMS")
+    [[ $expected =~ ^[0-9a-fA-F]{64}$ ]] || { echo "Missing or ambiguous signed checksum" >&2; exit 1; }
+    actual=$(sha256sum "$WORK/$name" | cut -d' ' -f1)
+    [[ "${expected,,}" == "$actual" ]] || { echo "Signed checksum verification failed!" >&2; exit 1; }
+    FILE="$WORK/$name"
+    CHECKSUM="$actual"
+    echo "Signature and checksum verified: $name"
 }
 
 run() {
@@ -66,7 +78,9 @@ case "$ID ${ID_LIKE:-}" in
         FILE="$PACKAGES/steam-monitor_${MONITOR_VERSION}-1_amd64.deb"
         verify "$FILE"
         echo "Installation method: APT"
-        run sudo apt install "$(realpath "$FILE")"
+        chmod 755 "$WORK"
+        chmod 644 "$FILE"
+        run sudo apt install "$FILE"
         ;;
 
     *fedora*)
@@ -74,13 +88,17 @@ case "$ID ${ID_LIKE:-}" in
         verify "$FILE"
         echo "Installation method: DNF"
         echo "Warning: Fedora support is experimental."
-        run sudo dnf install "$(realpath "$FILE")"
+        chmod 755 "$WORK"
+        chmod 644 "$FILE"
+        run sudo dnf install "$FILE"
         ;;
 
     *arch*|*cachyos*|*endeavouros*|*manjaro*)
         FILE="$PACKAGES/steam-monitor-${MONITOR_VERSION}-linux-x86_64.tar.gz"
         verify "$FILE"
-        test -f "$PACKAGES/arch/PKGBUILD"
+        sed -e "s/@VERSION@/$MONITOR_VERSION/g" -e "s/@CHECKSUM@/$CHECKSUM/g" \
+            "$BASE/packaging/arch/PKGBUILD.in" > "$WORK/PKGBUILD"
+        bash -n "$WORK/PKGBUILD"
 
         echo "Installation method: makepkg / Pacman"
         echo "Warning: Arch support is experimental."
@@ -89,10 +107,6 @@ case "$ID ${ID_LIKE:-}" in
             echo "Would build and install the Arch package."
         else
             command -v makepkg >/dev/null
-            WORK=$(mktemp -d)
-            trap 'rm -rf "$WORK"' EXIT
-            cp "$PACKAGES/arch/PKGBUILD" "$WORK/"
-            cp "$FILE" "$WORK/"
             cd "$WORK"
             makepkg --syncdeps --install
         fi
