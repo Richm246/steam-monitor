@@ -1,6 +1,7 @@
 [package]
 name = "steam-downloads-applet"
-version = "0.9.6"
+version = "0.9.7"
+default-run = "steam-downloads-applet"
 edition = "2024"
 license = "MPL-2.0"
 description = "Steam download monitor for COSMIC"
