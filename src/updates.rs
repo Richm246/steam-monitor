@@ -56,11 +56,10 @@ pub fn uninstall_command() -> &'static str {
 fn installed(program: &str, args: &[&str], expected: Option<&str>) -> bool {
     std::process::Command::new(program).args(args).output().ok().is_some_and(|o| o.status.success() && expected.is_none_or(|e| String::from_utf8_lossy(&o.stdout).trim() == e))
 }
-pub fn install_command(release: &Release, private: bool) -> Option<String> {
+pub fn install_command(release: &Release, private: bool, uninstall: &str) -> Option<String> {
     let (a,b,c) = version(&release.tag_name)?;
     let tag = format!("v{a}.{b}.{c}");
     if release.tag_name != tag || std::env::consts::ARCH != "x86_64" { return None; }
-    let uninstall = uninstall_command();
     let (file, install) = if uninstall.starts_with("sudo apt") {
         (format!("steam-monitor_{a}.{b}.{c}-1_amd64.deb"), "sudo apt install")
     } else if uninstall.starts_with("sudo dnf") {
