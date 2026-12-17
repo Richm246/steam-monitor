@@ -50,8 +50,8 @@ jobs:
         run: |
           git config --local user.email "$(git show -s --format=%ae HEAD)"
 
-      - name: Check source
-        run: cargo check --locked
+      - name: Restore Rust build cache
+        uses: Swatinem/rust-cache@v2
 
       - name: Build Debian package
         run: bash packaging/build-deb.sh
@@ -65,10 +65,17 @@ jobs:
       - name: Prepare Arch package recipe
         run: bash packaging/prepare-arch.sh
 
+      - name: Resolve package directory
+        id: package-path
+        run: |
+          test -d ../packages
+          echo "path=$(realpath ../packages)" >> "$GITHUB_OUTPUT"
+
       - name: Upload packages
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: steam-monitor-linux-packages
-          path: ../packages/
+          path: ${{ steps.package-path.outputs.path }}
           if-no-files-found: error
+          compression-level: 0
           retention-days: 7
