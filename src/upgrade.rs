@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: MPL-2.0
+// Graphical Debian package upgrade. No shell is run with elevated privileges.
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::Duration;
+use tokio::process::Command;
+
+struct Work(PathBuf);
+impl Drop for Work {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+async fn output(mut cmd: Command, seconds: u64) -> Result<Vec<u8>, String> {
+    cmd.kill_on_drop(true).stdin(Stdio::null());
+    let result = tokio::time::timeout(Duration::from_secs(seconds), cmd.output())
+        .await.map_err(|_| "Package preparation timed out".to_string())?
+        .map_err(|_| "A required package tool could not start".to_string())?;
+    if !result.status.success() {
+        return Err("Package preparation failed. No installation was started.".into());
+    }
+    Ok(result.stdout)
+}
+
+async fn work() -> Result<Work, String> {
+    let mut cmd = Command::new("/usr/bin/mktemp");
+    cmd.args(["-d", "/tmp/steam-monitor-update.XXXXXXXX"]);
+    let path = String::from_utf8(output(cmd, 10).await?).map_err(|_| "Invalid temporary directory")?;
+    Ok(Work(PathBuf::from(path.trim())))
+}
+
+fn tag_version(tag: &str) -> Option<&str> {
+    let v = tag.strip_prefix('v')?;
+    let parts: Vec<_> = v.split('.').collect();
+    if parts.len() != 3 || !parts.iter().all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()) && (p.len() == 1 || !p.starts_with('0')) && p.parse::<u64>().is_ok()) {
+        return None;
+    }
+    Some(v)
+}
+
+async fn fetch(tag: &str, private: bool, dir: &Path) -> Result<PathBuf, String> {
+    let version = tag_version(tag).ok_or("Invalid release version")?;
+    let file = format!("steam-monitor_{version}-1_amd64.deb");
+    if private {
+        let mut cmd = Command::new("gh");
+        cmd.args(["release", "download", tag, "--repo", "Richm246/steam-monitor", "--pattern", &file, "--pattern", "SHA256SUMS"]).current_dir(dir);
+        output(cmd, 180).await?;
+    } else {
+        for name in [&file[..], "SHA256SUMS"] {
+            let mut cmd = Command::new("/usr/bin/curl");
+            cmd.args(["--disable", "--fail", "--silent", "--show-error", "--location", "--proto", "=https", "--proto-redir", "=https", "--max-time", "180", "--output", name,
+                &format!("https://github.com/Richm246/steam-monitor/releases/download/{tag}/{name}")]).current_dir(dir);
+            output(cmd, 190).await?;
+        }
+    }
+    let sums = std::fs::read_to_string(dir.join("SHA256SUMS")).map_err(|_| "Missing release checksums")?;
+    let expected = sums.lines().filter_map(|line| line.split_once("  ")).find(|(hash, name)| *name == file && hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())).ok_or("Package checksum missing")?.0;
+    let mut cmd = Command::new("/usr/bin/sha256sum");
+    cmd.arg(&file).current_dir(dir);
+    let digest = String::from_utf8(output(cmd, 30).await?).map_err(|_| "Invalid checksum")?;
+    if !digest.split_whitespace().next().is_some_and(|h| h.eq_ignore_ascii_case(expected)) {
+        return Err("Package checksum did not match. Installation blocked.".into());
+    }
+    let package = dir.join(file);
+    for (field, expected) in [("Package", "steam-monitor".to_string()), ("Version", format!("{version}-1")), ("Architecture", "amd64".to_string())] {
+        let mut cmd = Command::new("/usr/bin/dpkg-deb");
+        cmd.arg("-f").arg(&package).arg(field);
+        let value = String::from_utf8(output(cmd, 15).await?).map_err(|_| "Invalid package metadata")?;
+        if value.trim() != expected {
+            return Err("Unexpected package identity or version. Installation blocked.".into());
+        }
+    }
+    Ok(package)
+}
+
+async fn installed_version() -> Result<String, String> {
+    let mut cmd = Command::new("/usr/bin/dpkg-query");
+    cmd.args(["-W", "-f=${Status}\t${Version}", "steam-monitor"]);
+    let value = String::from_utf8(output(cmd, 10).await?).map_err(|_| "Invalid installed version")?;
+    value.strip_prefix("install ok installed\t").map(|v| v.trim().to_owned()).ok_or("Steam Monitor is not installed through APT".into())
+}
+
+fn cache_root() -> Result<PathBuf, String> {
+    let base = std::env::var_os("XDG_CACHE_HOME").filter(|v| !v.is_empty()).map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache"))).ok_or("No user cache directory")?;
+    Ok(base.join("steam-monitor/recovery"))
+}
+
+fn backup(package: &Path, work: &Path) -> Result<PathBuf, String> {
+    use std::os::unix::fs::PermissionsExt;
+    let root = cache_root()?;
+    std::fs::create_dir_all(&root).map_err(|_| "Cannot create recovery directory")?;
+    let dir = root.join(work.file_name().ok_or("Invalid recovery directory")?);
+    std::fs::create_dir(&dir).map_err(|_| "Cannot create recovery copy")?;
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).map_err(|_| "Cannot secure recovery directory")?;
+    let dest = dir.join(package.file_name().ok_or("Invalid package name")?);
+    std::fs::copy(package, &dest).map_err(|_| "Cannot save recovery package")?;
+    std::fs::copy(work.join("SHA256SUMS"), dir.join("SHA256SUMS")).map_err(|_| "Cannot save recovery checksum")?;
+    Ok(dest)
+}
+
+pub fn supported(uninstall: &str) -> bool {
+    uninstall == "sudo apt remove steam-monitor" && std::env::consts::ARCH == "x86_64"
+        && Path::new("/usr/bin/pkexec").is_file() && Path::new("/usr/bin/apt-get").is_file()
+}
+
+pub async fn install(tag: String, private: bool) -> Result<String, String> {
+    use std::os::unix::fs::PermissionsExt;
+    let current = crate::updates::CURRENT;
+    let target = tag_version(&tag).ok_or("Invalid target version")?;
+    let installed = installed_version().await?;
+    if installed != format!("{current}-1") {
+        return Err("Installed package differs from running applet. Restart it first.".into());
+    }
+    if !crate::updates::is_newer_tag(&tag) {
+        return Err("Target is not a newer version.".into());
+    }
+    let previous = work().await?;
+    let old = fetch(&format!("v{current}"), private, &previous.0).await
+        .map_err(|e| format!("Cannot prepare recovery package: {e}"))?;
+    let recovery = backup(&old, &previous.0)?;
+    let next = work().await?;
+    let package = fetch(&tag, private, &next.0).await?;
+    std::fs::set_permissions(&next.0, std::fs::Permissions::from_mode(0o755)).map_err(|_| "Cannot prepare APT access")?;
+    std::fs::set_permissions(&package, std::fs::Permissions::from_mode(0o644)).map_err(|_| "Cannot prepare package access")?;
+    // The desktop's polkit agent asks the user to authorise apt-get.
+    // Do not time out or kill a privileged package manager mid-transaction.
+    let status = Command::new("/usr/bin/pkexec").arg("/usr/bin/apt-get")
+        .args(["--assume-yes", "--no-remove", "install"]).arg(&package)
+        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
+        .status().await.map_err(|_| "Could not start graphical authentication")?;
+    if !status.success() {
+        return Err(format!("Update cancelled or package manager failed. Recovery package: {}", recovery.display()));
+    }
+    if installed_version().await? != format!("{target}-1") {
+        return Err(format!("APT did not confirm the new version. Recovery package: {}", recovery.display()));
+    }
+    Ok(format!("Installed {tag}. Restart Steam Monitor to use it. Recovery package: {}", recovery.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn valid_tags() {
+        assert_eq!(tag_version("v0.9.3"), Some("0.9.3"));
+        for tag in ["v0.9.3-rc1", "v0.9.3/..", "v01.2.3", "1.2.3", "v1.2", "v1.2.3;id"] {
+            assert!(tag_version(tag).is_none());
+        }
+    }
+}
