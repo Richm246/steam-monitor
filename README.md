@@ -55,7 +55,40 @@ Decky Loader and Python are not runtime requirements.
 
 ## Installation
 
-Installation packages are currently in development.
+### Supported systems
+
+Steam Monitor is a COSMIC panel applet, not a standalone desktop application.
+The x86_64 Debian package has been tested on Pop!_OS 24.04.
+Other Debian-based COSMIC installations, Fedora RPMs and Arch packaging
+are experimental. The generic archive requires compatible system libraries
+(including glibc 2.39 or newer). Steam Flatpak paths are not yet supported.
+
+### Install from a signed release
+
+Download the matching package, SHA256SUMS and SHA256SUMS.sig from the
+[releases page](https://github.com/Richm246/steam-monitor/releases).
+Obtain the public verification key from a trusted copy of the project's
+source, not from an untrusted package download.
+
+For the command-line installer, check out the matching trusted source tag
+and put the three downloaded files in a separate directory. Run
+`bash install.sh --dry-run /path/to/downloads` first, then
+`bash install.sh /path/to/downloads` to install. OpenSSL 3 is required.
+The installer verifies the signed manifest and selected package before
+installation. For Arch it generates the PKGBUILD from the checked-out
+source template, rather than executing an arbitrary downloaded recipe.
+
+On Debian-based systems the package uses APT. On Fedora the RPM uses DNF.
+On Arch the experimental recipe uses makepkg and pacman. The archive is
+not a universal self-contained package.
+
+After installing, open COSMIC Settings > Desktop > Panel > Applets,
+then add Steam Monitor to the panel. Remove the applet from the panel
+before uninstalling via your native package manager. Settings are kept.
+
+The initial manual installation and copied commands authenticate packages
+as the desktop user. The Debian graphical updater additionally verifies
+them in a root-owned staging directory after authentication.
 
 ## Updates and recovery
 
