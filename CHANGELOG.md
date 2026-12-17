@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.7
+
+- Add a dedicated Debian installation helper invoked with administrator authentication.
+- Reverify signatures, package hashes and metadata in root-owned staging before APT runs.
+- Accept only bounded package streams and validated upgrade or rollback targets; no caller-supplied privileged file paths or APT flags.
+- Add installer transition and malformed stream tests.
+
 ## 0.9.6
 
 - Pin the maintainer Ed25519 verification key.
