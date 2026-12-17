@@ -26,6 +26,9 @@ cargo build --release --locked
 install -Dm755 "target/release/$BINARY" \
 "$ROOT/usr/bin/$BINARY"
 
+install -Dm755 target/release/steam-monitor-install \
+"$ROOT/usr/libexec/steam-monitor-install"
+
 install -Dm644 resources/app.desktop \
 "$ROOT/usr/share/applications/$APP_ID.desktop"
 
@@ -66,7 +69,7 @@ Description: Steam download monitor for COSMIC
 EOF
 
 DEPS=$(cd "$WORK" && \
-    dpkg-shlibdeps -O -e"$ROOT/usr/bin/$BINARY" \
+    dpkg-shlibdeps -O -e"$ROOT/usr/bin/$BINARY" -e"$ROOT/usr/libexec/steam-monitor-install" \
     | sed -n 's/^shlibs:Depends=//p')
 
 test -n "$DEPS"
