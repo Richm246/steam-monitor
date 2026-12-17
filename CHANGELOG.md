@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.3
+
+- Remember the opt-in private pre-release testing preference across restarts.
+- Use the saved release channel for automatic startup checks.
+- Refresh release information when switching channels with automatic checks enabled.
+- Private test release for validating graphical upgrades from 0.9.2.
+
 ## 0.9.2
 
 - Optional checks at startup and every six hours; optional desktop update notifications.
