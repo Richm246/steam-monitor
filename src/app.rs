@@ -15,6 +15,10 @@ pub struct AppModel {
     scanned: bool,
     details_expanded: bool,
     settings_open: bool,
+    updates_open: bool,
+    update_pending: bool,
+    update_result: Option<Result<Option<crate::updates::Release>, String>>,
+    private_test: bool,
     previous_events: Option<crate::notifications::Events>,
     colour_draft: Option<String>,
     colour_invalid: bool,
@@ -28,6 +32,12 @@ pub struct AppModel {
 
 #[derive(Debug, Clone)]
 pub enum Message {
+    OpenUpdates,
+    CheckUpdates,
+    UpdateResult(Result<Option<crate::updates::Release>, String>),
+    TogglePrivateTest,
+    CopyCommand(String),
+    OpenReleases,
     ToggleCompletionNotifications,
     ToggleErrorNotifications,
     TestNotification,
@@ -182,6 +192,9 @@ impl cosmic::Application for AppModel {
     }
 
     fn view_window(&self, _id: Id) -> Element<'_, Message> {
+        if self.updates_open {
+            return self.updates_view();
+        }
         if self.settings_open {
             return self.settings_view();
         }
@@ -485,6 +498,31 @@ impl cosmic::Application for AppModel {
 
     fn update(&mut self, message: Message) -> Task<cosmic::Action<Message>> {
         match message {
+            Message::OpenUpdates => {
+                self.updates_open = !self.updates_open;
+            }
+            Message::TogglePrivateTest => {
+                if !self.update_pending {
+                    self.private_test = !self.private_test;
+                    self.update_result = None;
+                }
+            }
+            Message::CheckUpdates => {
+                if self.update_pending { return Task::none(); }
+                self.update_pending = true;
+                let private = self.private_test;
+                return Task::perform(crate::updates::check(private), |result| cosmic::Action::App(Message::UpdateResult(result)));
+            }
+            Message::UpdateResult(result) => {
+                self.update_pending = false;
+                self.update_result = Some(result);
+            }
+            Message::CopyCommand(command) => {
+                return cosmic::iced::clipboard::write(command);
+            }
+            Message::OpenReleases => {
+                let _ = std::process::Command::new("xdg-open").arg(crate::updates::RELEASES).spawn();
+            }
             Message::ToggleCompletionNotifications => {
                 self.prefs.notify_complete = !self.prefs.notify_complete;
                 self.save_preferences();
@@ -676,6 +714,7 @@ impl cosmic::Application for AppModel {
                 } else {
                     self.details_expanded = self.prefs.expanded;
                     self.settings_open = false;
+                self.updates_open = false;
                     let new_id = Id::unique();
                     self.popup.replace(new_id);
 
@@ -820,11 +859,53 @@ impl AppModel {
         }
     }
 
+    fn updates_view(&self) -> Element<'_, Message> {
+        let mut options = widget::column::with_capacity(12).spacing(12)
+            .push(widget::text::body(concat!("Installed version: ", env!("CARGO_PKG_VERSION"))))
+            .push(widget::settings::item("Private pre-release testing", widget::toggler(self.private_test).on_toggle(|_| Message::TogglePrivateTest)))
+            .push(widget::text::caption("Private testing uses your existing GitHub CLI login. Public checks need no login."));
+        let mut check = widget::button::standard(if self.update_pending { "Checking..." } else { "Check for updates" });
+        if !self.update_pending { check = check.on_press(Message::CheckUpdates); }
+        options = options.push(check);
+        match &self.update_result {
+            Some(Ok(Some(release))) => {
+                options = options.push(widget::text::body(format!("Available version: {}", release.tag_name)));
+                if crate::updates::newer(release) {
+                    options = options.push(widget::text::heading("Update available"));
+                    if let Some(command) = crate::updates::install_command(release, self.private_test) {
+                        options = options.push(widget::button::standard("Copy installation command").on_press(Message::CopyCommand(command)));
+                    }
+                } else {
+                    options = options.push(widget::text::body("You're up to date"));
+                }
+                if let Some(notes) = &release.body {
+                    options = options.push(widget::text::heading("Release notes"))
+                        .push(widget::text::caption(notes.chars().take(5000).collect::<String>()));
+                }
+            }
+            Some(Ok(None)) => { options = options.push(widget::text::caption("No matching releases found.")); }
+            Some(Err(error)) => { options = options.push(widget::text::caption(error.clone())); }
+            None => {}
+        }
+        let uninstall = crate::updates::uninstall_command();
+        if uninstall.starts_with("sudo ") {
+            options = options.push(widget::button::standard("Copy uninstallation command").on_press(Message::CopyCommand(uninstall.to_string())));
+        }
+        options = options.push(widget::button::standard("Open GitHub releases").on_press(Message::OpenReleases));
+        let content = widget::column::with_capacity(2).spacing(12).padding(16)
+            .push(widget::row::with_capacity(2).spacing(12)
+                .push(widget::button::standard("← Back").on_press(Message::OpenUpdates))
+                .push(widget::text::heading("Software updates")))
+            .push(widget::scrollable(options).height(Length::Fixed(420.0)));
+        if self.prefs.solid_black { black_popup(content) } else { self.core.applet.popup_container(content).into() }
+    }
+
     fn settings_view(&self) -> Element<'_, Message> {
         use crate::preferences::OptionKey::*;
 
         let mut options = widget::column::with_capacity(20)
             .spacing(12)
+            .push(widget::button::standard("Software updates").on_press(Message::OpenUpdates))
             .push(widget::text::heading("Panel appearance"));
 
         for (label, key, value) in [
