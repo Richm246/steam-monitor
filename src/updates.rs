@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 use serde::Deserialize;
+use std::cmp::Ordering;
 use std::process::Stdio;
 use std::time::Duration;
 pub const RELEASES: &str = "https://github.com/Richm246/steam-monitor/releases";
@@ -17,8 +18,24 @@ fn version(tag: &str) -> Option<(u64,u64,u64)> {
     if parts.next().is_some() { return None; }
     Some(result)
 }
-pub fn newer(release: &Release) -> bool {
-    matches!((version(&release.tag_name), version(CURRENT)), (Some(a), Some(b)) if a > b)
+pub fn compare(release: &Release) -> Option<Ordering> {
+    Some(version(&release.tag_name)?.cmp(&version(CURRENT)?))
+}
+
+// Display simple Markdown headings and lists as safe text.
+pub fn note_lines(notes: &str) -> Vec<(bool, String)> {
+    notes.chars().take(5000).collect::<String>().lines().map(|line| {
+        let line = line.trim();
+        if let Some((prefix, title)) = line.split_once(' ') {
+            if (1..=6).contains(&prefix.len()) && prefix.bytes().all(|b| b == b'#') {
+                return (true, title.to_string());
+            }
+        }
+        if let Some(item) = line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")) {
+            return (false, format!("• {item}"));
+        }
+        (false, line.to_string())
+    }).collect()
 }
 pub async fn check(test_private: bool) -> Result<Option<Release>, String> {
     let api = "https://api.github.com/repos/Richm246/steam-monitor/releases?per_page=100";
@@ -28,7 +45,7 @@ pub async fn check(test_private: bool) -> Result<Option<Release>, String> {
         c
     } else {
         let mut c = tokio::process::Command::new("curl");
-        c.args(["--fail", "--silent", "--show-error", "--max-time", "15", "--proto", "=https", "-H", "Accept: application/vnd.github+json", "-H", "User-Agent: Steam-Monitor", api]);
+        c.args(["--disable", "--fail", "--silent", "--show-error", "--max-time", "15", "--proto", "=https", "-H", "Accept: application/vnd.github+json", "-H", "User-Agent: Steam-Monitor", api]);
         c
     };
     command.kill_on_drop(true).stdin(Stdio::null());
@@ -68,9 +85,9 @@ pub fn install_command(release: &Release, private: bool, uninstall: &str) -> Opt
     let download = if private {
         format!("gh release download {tag} --repo Richm246/steam-monitor --pattern '{file}' --pattern SHA256SUMS")
     } else {
-        format!("curl --fail --location --proto '=https' --remote-name 'https://github.com/Richm246/steam-monitor/releases/download/{tag}/{file}' && curl --fail --location --proto '=https' --remote-name 'https://github.com/Richm246/steam-monitor/releases/download/{tag}/SHA256SUMS'")
+        format!("curl --disable --fail --location --proto '=https' --remote-name 'https://github.com/Richm246/steam-monitor/releases/download/{tag}/{file}' && curl --disable --fail --location --proto '=https' --remote-name 'https://github.com/Richm246/steam-monitor/releases/download/{tag}/SHA256SUMS'")
     };
-    Some(format!("(set -e; cd \"$(mktemp -d)\"; {download}; grep -E '^[0-9a-fA-F]{{64}}  {}$' SHA256SUMS > checksum; sha256sum -c checksum; {install} './{file}')", file.replace('.', "\\.")))
+    Some(format!("(set -e; work=$(mktemp -d); trap 'rm -rf -- \"$work\"' EXIT; cd \"$work\"; {download}; grep -E '^[0-9a-fA-F]{{64}}  {}$' SHA256SUMS > checksum; sha256sum --strict -c checksum; chmod 755 \"$work\"; chmod 644 '{file}'; {install} './{file}')", file.replace('.', "\\.")))
 }
 #[cfg(test)]
 mod tests {
@@ -81,5 +98,9 @@ mod tests {
         assert_eq!(version("v1.0.0"), Some((1,0,0)));
         assert_eq!(version("v1.0.0-rc1"), None);
         assert_eq!(version("v1.0.0.1"), None);
+    }
+    #[test]
+    fn release_note_formatting() {
+        assert_eq!(note_lines("## Features\n- New menu\nPlain text"), vec![(true, "Features".into()), (false, "• New menu".into()), (false, "Plain text".into())]);
     }
 }
