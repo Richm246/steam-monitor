@@ -21,6 +21,8 @@ pub struct AppModel {
     copy_requested: bool,
     update_installing: bool,
     update_confirm: bool,
+    rollback_confirm: bool,
+    recovery: Option<crate::upgrade::Recovery>,
     install_result: Option<Result<String, String>>,
     last_update_notice: Option<String>,
     uninstall_command: Option<String>,
@@ -42,6 +44,9 @@ pub enum Message {
     ToggleUpdateNotices,
     AutoUpdateTick,
     ConfirmUpgrade,
+    ConfirmRollback,
+    CancelRollback,
+    InstallRollback,
     CancelUpgrade,
     InstallUpgrade,
     UpgradeFinished(Result<String, String>),
@@ -50,7 +55,7 @@ pub enum Message {
     UpdateResult(Result<Option<crate::updates::Release>, String>),
     TogglePrivateTest,
     CopyCommand(String),
-    PackageCommand(String),
+    PackageCommand(String, Option<crate::upgrade::Recovery>),
     OpenReleases,
     ToggleCompletionNotifications,
     ToggleErrorNotifications,
@@ -520,11 +525,31 @@ impl cosmic::Application for AppModel {
                 if self.prefs.auto_updates { return self.update(Message::CheckUpdates); }
             }
             Message::ConfirmUpgrade => {
-                if !self.update_pending && !self.update_installing && !matches!(self.install_result, Some(Ok(_))) { self.update_confirm = true; }
+                if !self.update_pending && !self.update_installing && !self.rollback_confirm && !matches!(self.install_result, Some(Ok(_))) { self.update_confirm = true; }
             }
             Message::CancelUpgrade => { self.update_confirm = false; }
+            Message::ConfirmRollback => {
+                if !self.update_pending && !self.update_installing && !self.update_confirm
+                    && !matches!(self.install_result, Some(Ok(_)))
+                    && self.recovery.is_some()
+                    && crate::upgrade::supported(self.uninstall_command.as_deref().unwrap_or_default()) {
+                    self.rollback_confirm = true;
+                }
+            }
+            Message::CancelRollback => { self.rollback_confirm = false; }
+            Message::InstallRollback => {
+                if !self.rollback_confirm || self.update_confirm || self.update_installing || self.update_pending
+                    || matches!(self.install_result, Some(Ok(_))) { return Task::none(); }
+                if !crate::upgrade::supported(self.uninstall_command.as_deref().unwrap_or_default()) { return Task::none(); }
+                if let Some(candidate) = self.recovery.clone() {
+                    self.rollback_confirm = false;
+                    self.update_installing = true;
+                    self.install_result = None;
+                    return Task::perform(crate::upgrade::rollback(candidate), |result| cosmic::Action::App(Message::UpgradeFinished(result)));
+                }
+            }
             Message::InstallUpgrade => {
-                if !self.update_confirm || self.update_installing || self.update_pending || matches!(self.install_result, Some(Ok(_))) { return Task::none(); }
+                if !self.update_confirm || self.rollback_confirm || self.update_installing || self.update_pending || matches!(self.install_result, Some(Ok(_))) { return Task::none(); }
                 if !crate::upgrade::supported(self.uninstall_command.as_deref().unwrap_or_default()) { return Task::none(); }
                 if let Some(Ok(Some(release))) = &self.update_result {
                     if crate::updates::compare(release) == Some(std::cmp::Ordering::Greater) {
@@ -539,7 +564,7 @@ impl cosmic::Application for AppModel {
             }
             Message::UpgradeFinished(result) => {
                 self.update_installing = false;
-                if result.is_ok() { crate::notifications::send("Steam Monitor updated", "Installation complete. Open Software updates and restart the applet.".into(), 0); }
+                if result.is_ok() { crate::notifications::send("Steam Monitor installation complete", "Open Software updates and restart the applet.".into(), 0); }
                 self.install_result = Some(result);
             }
             Message::RestartApplet => {
@@ -554,12 +579,16 @@ impl cosmic::Application for AppModel {
                 self.updates_open = !self.updates_open;
                 self.copy_requested = false;
                 self.update_confirm = false;
+                self.rollback_confirm = false;
                 if self.updates_open {
-                    return Task::perform(async { tokio::task::spawn_blocking(|| crate::updates::uninstall_command().to_string()).await.unwrap_or_default() }, |command| cosmic::Action::App(Message::PackageCommand(command)));
+                    return Task::perform(
+                        async { tokio::task::spawn_blocking(|| (crate::updates::uninstall_command().to_string(), crate::upgrade::find_recovery())).await.unwrap_or_default() },
+                        |(command, recovery)| cosmic::Action::App(Message::PackageCommand(command, recovery)),
+                    );
                 }
             }
             Message::TogglePrivateTest => {
-                if !self.update_pending && !self.update_installing && !self.update_confirm && !matches!(self.install_result, Some(Ok(_))) {
+                if !self.update_pending && !self.update_installing && !self.update_confirm && !self.rollback_confirm && !matches!(self.install_result, Some(Ok(_))) {
                     self.prefs.private_test = !self.prefs.private_test;
                     self.update_result = None;
                     self.last_update_notice = None;
@@ -568,7 +597,7 @@ impl cosmic::Application for AppModel {
                 }
             }
             Message::CheckUpdates => {
-                if self.update_pending || self.update_installing || self.update_confirm || matches!(self.install_result, Some(Ok(_))) { return Task::none(); }
+                if self.update_pending || self.update_installing || self.update_confirm || self.rollback_confirm || matches!(self.install_result, Some(Ok(_))) { return Task::none(); }
                 self.update_pending = true;
                 let private = self.prefs.private_test;
                 return Task::perform(crate::updates::check(private), |result| cosmic::Action::App(Message::UpdateResult(result)));
@@ -583,7 +612,7 @@ impl cosmic::Application for AppModel {
                 }
                 self.update_result = Some(result);
             }
-            Message::PackageCommand(command) => { self.uninstall_command = Some(command); }
+            Message::PackageCommand(command, recovery) => { self.uninstall_command = Some(command); self.recovery = recovery; }
             Message::CopyCommand(command) => {
                 self.copy_requested = true;
                 return cosmic::iced::clipboard::write(command);
@@ -936,10 +965,10 @@ impl AppModel {
             .push(widget::settings::item("Private pre-release testing", widget::toggler(self.prefs.private_test).on_toggle(|_| Message::TogglePrivateTest)))
             .push(widget::text::caption("Private testing uses your existing GitHub CLI login. This choice is saved. Public checks need no login."));
         let mut check = widget::button::standard(if self.update_pending { "Checking..." } else { "Check for updates" });
-        if !self.update_pending && !self.update_installing && !self.update_confirm && !matches!(self.install_result, Some(Ok(_))) { check = check.on_press(Message::CheckUpdates); }
+        if !self.update_pending && !self.update_installing && !self.update_confirm && !self.rollback_confirm && !matches!(self.install_result, Some(Ok(_))) { check = check.on_press(Message::CheckUpdates); }
         options = options.push(check);
         if self.update_installing {
-            options = options.push(widget::text::heading("Preparing or installing update..."))
+            options = options.push(widget::text::heading("Preparing or installing package..."))
                 .push(widget::text::caption("Please keep Steam Monitor running. Administrator authentication may appear after both packages are verified."));
         }
         if let Some(result) = &self.install_result {
@@ -951,12 +980,27 @@ impl AppModel {
                 Err(message) => { options = options.push(widget::text::body(message.clone())); }
             }
         }
+        if crate::upgrade::supported(self.uninstall_command.as_deref().unwrap_or_default()) {
+            if let Some(candidate) = &self.recovery {
+                options = options.push(widget::text::heading("Recovery"))
+                    .push(widget::text::caption(format!("Saved recovery package: {}", candidate.tag)));
+                if !self.update_pending && !self.update_installing && !self.update_confirm && !matches!(self.install_result, Some(Ok(_))) {
+                    if self.rollback_confirm {
+                        options = options.push(widget::text::body(format!("Restore {}? This replaces the installed package. Your preferences are kept. Administrator authentication is required.", candidate.tag)))
+                            .push(widget::button::standard("Confirm rollback").on_press(Message::InstallRollback))
+                            .push(widget::button::standard("Cancel").on_press(Message::CancelRollback));
+                    } else {
+                        options = options.push(widget::button::standard(format!("Restore {}", candidate.tag)).on_press(Message::ConfirmRollback));
+                    }
+                }
+            }
+        }
         match &self.update_result {
             Some(Ok(Some(release))) => {
                 options = options.push(widget::text::body(format!("Latest release: {}", release.tag_name)));
                 if crate::updates::compare(release) == Some(std::cmp::Ordering::Greater) {
                     options = options.push(widget::text::heading("Update available"));
-                    if !self.update_pending && !self.update_installing && !matches!(self.install_result, Some(Ok(_))) && crate::upgrade::supported(self.uninstall_command.as_deref().unwrap_or_default()) {
+                    if !self.update_pending && !self.update_installing && !self.rollback_confirm && !matches!(self.install_result, Some(Ok(_))) && crate::upgrade::supported(self.uninstall_command.as_deref().unwrap_or_default()) {
                         if self.update_confirm {
                             options = options.push(widget::text::body(format!("Install {}? Both packages must pass verification. A recovery package is saved before administrator authentication.", release.tag_name)))
                                 .push(widget::button::standard("Confirm installation").on_press(Message::InstallUpgrade))
@@ -965,7 +1009,7 @@ impl AppModel {
                             options = options.push(widget::button::standard("Install update").on_press(Message::ConfirmUpgrade));
                         }
                     }
-                    if !self.update_installing && !matches!(self.install_result, Some(Ok(_))) {
+                    if !self.update_installing && !self.rollback_confirm && !self.update_confirm && !matches!(self.install_result, Some(Ok(_))) {
                     if let Some(command) = crate::updates::install_command(release, self.prefs.private_test, self.uninstall_command.as_deref().unwrap_or_default()) {
                         options = options.push(widget::button::standard("Copy installation command").on_press(Message::CopyCommand(command)));
                     }
@@ -995,13 +1039,13 @@ impl AppModel {
             None => {}
         }
         let uninstall = self.uninstall_command.as_deref().unwrap_or_default();
-        if uninstall.starts_with("sudo ") && !self.update_installing && !self.update_confirm {
+        if uninstall.starts_with("sudo ") && !self.update_installing && !self.update_confirm && !self.rollback_confirm {
             options = options.push(widget::button::standard("Copy uninstallation command").on_press(Message::CopyCommand(uninstall.to_string())));
         }
         if self.copy_requested {
             options = options.push(widget::text::caption("Copy requested. Paste into a text editor to verify before running."));
         }
-        if self.prefs.private_test && !self.update_pending && !self.update_installing && !self.update_confirm && !matches!(self.install_result, Some(Ok(_))) {
+        if self.prefs.private_test && !self.update_pending && !self.update_installing && !self.update_confirm && !self.rollback_confirm && !matches!(self.install_result, Some(Ok(_))) {
             options = options.push(widget::button::standard("Test applet restart").on_press(Message::RestartApplet));
         }
         options = options.push(widget::button::standard("Open GitHub releases").on_press(Message::OpenReleases));
