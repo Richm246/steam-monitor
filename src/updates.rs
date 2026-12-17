@@ -87,11 +87,12 @@ pub fn install_command(release: &Release, private: bool, uninstall: &str) -> Opt
         (format!("steam-monitor-{a}.{b}.{c}-1.x86_64.rpm"), "sudo dnf install")
     } else { return None; };
     let download = if private {
-        format!("gh release download {tag} --repo Richm246/steam-monitor --pattern '{file}' --pattern SHA256SUMS")
+        format!("gh release download {tag} --repo Richm246/steam-monitor --pattern '{file}' --pattern SHA256SUMS --pattern SHA256SUMS.sig")
     } else {
-        format!("curl --disable --fail --location --proto '=https' --remote-name 'https://github.com/Richm246/steam-monitor/releases/download/{tag}/{file}' && curl --disable --fail --location --proto '=https' --remote-name 'https://github.com/Richm246/steam-monitor/releases/download/{tag}/SHA256SUMS'")
+        format!("curl --disable --fail --location --proto '=https' --remote-name 'https://github.com/Richm246/steam-monitor/releases/download/{tag}/{file}' && curl --disable --fail --location --proto '=https' --remote-name 'https://github.com/Richm246/steam-monitor/releases/download/{tag}/SHA256SUMS' && curl --disable --fail --location --proto '=https' --proto-redir '=https' --remote-name 'https://github.com/Richm246/steam-monitor/releases/download/{tag}/SHA256SUMS.sig'")
     };
-    Some(format!("(set -e; work=$(mktemp -d); trap 'rm -rf -- \"$work\"' EXIT; cd \"$work\"; {download}; grep -E '^[0-9a-fA-F]{{64}}  {}$' SHA256SUMS > checksum; sha256sum --strict -c checksum; chmod 755 \"$work\"; chmod 644 '{file}'; {install} './{file}')", file.replace('.', "\\.")))
+    let key = crate::signature::PUBLIC_KEY;
+    Some(format!("(set -e; work=$(mktemp -d); trap 'rm -rf -- \"$work\"' EXIT; cd \"$work\"; {download}; printf '%s' '{key}' > trusted-release-key.pem; /usr/bin/openssl pkeyutl -verify -rawin -pubin -inkey trusted-release-key.pem -in SHA256SUMS -sigfile SHA256SUMS.sig; grep -E '^[0-9a-fA-F]{{64}}  {}$' SHA256SUMS > checksum; sha256sum --strict -c checksum; chmod 755 \"$work\"; chmod 644 '{file}'; {install} './{file}')", file.replace('.', "\\.")))
 }
 #[cfg(test)]
 mod tests {
