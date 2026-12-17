@@ -25,12 +25,16 @@ fn version(tag: &str) -> Option<(u64,u64,u64)> {
     if parts.next().is_some() { return None; }
     Some(result)
 }
+fn current_version() -> Option<(u64,u64,u64)> {
+    version(&format!("v{CURRENT}"))
+}
+
 pub fn is_newer_tag(tag: &str) -> bool {
-    matches!((version(tag), version(CURRENT)), (Some(a), Some(b)) if a > b)
+    matches!((version(tag), current_version()), (Some(a), Some(b)) if a > b)
 }
 
 pub fn compare(release: &Release) -> Option<Ordering> {
-    Some(version(&release.tag_name)?.cmp(&version(CURRENT)?))
+    Some(version(&release.tag_name)?.cmp(&current_version()?))
 }
 
 // Display simple Markdown headings and lists as safe text.
@@ -119,6 +123,16 @@ mod tests {
         assert_eq!(version("v1.0.0.1"), None);
         assert_eq!(version("v01.0.0"), None);
         assert_eq!(version("1.0.0"), None);
+    }
+    #[test]
+    fn compares_release_to_compiled_version() {
+        let (major, minor, patch) = current_version().expect("valid compiled version");
+        let same = Release { tag_name: format!("v{CURRENT}"), body: None, prerelease: false, draft: false };
+        let newer = Release { tag_name: format!("v{major}.{minor}.{}", patch + 1), ..same.clone() };
+        assert_eq!(compare(&same), Some(Ordering::Equal));
+        assert_eq!(compare(&newer), Some(Ordering::Greater));
+        assert!(!is_newer_tag(&same.tag_name));
+        assert!(is_newer_tag(&newer.tag_name));
     }
     #[test]
     fn stable_channel_excludes_test_and_draft_releases() {
