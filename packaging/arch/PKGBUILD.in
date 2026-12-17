@@ -15,6 +15,7 @@ depends=(
     'libnotify'
     'curl'
     'ca-certificates'
+    'openssl'
     'cosmic-panel'
 )
 
