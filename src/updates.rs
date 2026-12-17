@@ -89,7 +89,7 @@ pub fn install_command(release: &Release, private: bool, uninstall: &str) -> Opt
     let download = if private {
         format!("gh release download {tag} --repo Richm246/steam-monitor --pattern '{file}' --pattern SHA256SUMS --pattern SHA256SUMS.sig")
     } else {
-        format!("curl --disable --fail --location --proto '=https' --remote-name 'https://github.com/Richm246/steam-monitor/releases/download/{tag}/{file}' && curl --disable --fail --location --proto '=https' --remote-name 'https://github.com/Richm246/steam-monitor/releases/download/{tag}/SHA256SUMS' && curl --disable --fail --location --proto '=https' --proto-redir '=https' --remote-name 'https://github.com/Richm246/steam-monitor/releases/download/{tag}/SHA256SUMS.sig'")
+        format!("curl --disable --fail --location --proto '=https' --proto-redir '=https' --remote-name 'https://github.com/Richm246/steam-monitor/releases/download/{tag}/{file}' && curl --disable --fail --location --proto '=https' --proto-redir '=https' --remote-name 'https://github.com/Richm246/steam-monitor/releases/download/{tag}/SHA256SUMS' && curl --disable --fail --location --proto '=https' --proto-redir '=https' --remote-name 'https://github.com/Richm246/steam-monitor/releases/download/{tag}/SHA256SUMS.sig'")
     };
     let key = crate::signature::PUBLIC_KEY;
     Some(format!("(set -e; work=$(mktemp -d); trap 'rm -rf -- \"$work\"' EXIT; cd \"$work\"; {download}; printf '%s' '{key}' > trusted-release-key.pem; /usr/bin/openssl pkeyutl -verify -rawin -pubin -inkey trusted-release-key.pem -in SHA256SUMS -sigfile SHA256SUMS.sig; grep -E '^[0-9a-fA-F]{{64}}  {}$' SHA256SUMS > checksum; sha256sum --strict -c checksum; chmod 755 \"$work\"; chmod 644 '{file}'; {install} './{file}')", file.replace('.', "\\.")))
@@ -103,6 +103,16 @@ mod tests {
         assert_eq!(version("v1.0.0"), Some((1,0,0)));
         assert_eq!(version("v1.0.0-rc1"), None);
         assert_eq!(version("v1.0.0.1"), None);
+    }
+    #[test]
+    fn copied_command_requires_signature() {
+        if std::env::consts::ARCH != "x86_64" { return; }
+        let release = Release { tag_name: "v1.0.0".into(), body: None, prerelease: false, draft: false };
+        let command = install_command(&release, false, "sudo apt remove steam-monitor").unwrap();
+        assert!(command.contains(crate::signature::PUBLIC_KEY));
+        assert!(command.contains("SHA256SUMS.sig"));
+        assert!(command.find("pkeyutl -verify").unwrap() < command.find("sha256sum --strict").unwrap());
+        assert!(command.find("sha256sum --strict").unwrap() < command.find("sudo apt install").unwrap());
     }
     #[test]
     fn release_note_formatting() {
