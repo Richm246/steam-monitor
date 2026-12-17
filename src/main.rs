@@ -9,6 +9,7 @@ mod notifications;
 mod preferences;
 mod steam;
 mod steam_connection;
+mod updates;
 
 fn main() -> cosmic::iced::Result {
     // Get the system's preferred languages.
