@@ -1,0 +1,43 @@
+# Maintainer: Richm246
+
+pkgname=steam-monitor-bin
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc="Real-time Steam download monitoring for COSMIC"
+arch=('x86_64')
+url="https://github.com/Richm246/steam-monitor"
+license=('MPL-2.0')
+
+depends=(
+    'glibc>=2.39'
+    'libgcc'
+    'libxkbcommon'
+    'libnotify'
+    'cosmic-panel'
+)
+
+provides=("steam-monitor=$pkgver")
+conflicts=('steam-monitor')
+options=('!strip' '!debug')
+
+source=("steam-monitor-${pkgver}-linux-x86_64.tar.gz")
+sha256sums=('@CHECKSUM@')
+
+package() {
+    cd "$srcdir/steam-monitor-${pkgver}-linux-x86_64"
+
+    install -Dm755 bin/steam-downloads-applet \
+        "$pkgdir/usr/bin/steam-downloads-applet"
+
+    mkdir -p "$pkgdir/usr"
+    cp -a share "$pkgdir/usr/"
+
+    install -Dm644 LICENSE \
+        "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+
+    install -Dm644 README.md \
+        "$pkgdir/usr/share/doc/$pkgname/README.md"
+
+    install -Dm644 CHANGELOG.md \
+        "$pkgdir/usr/share/doc/$pkgname/CHANGELOG.md"
+}
