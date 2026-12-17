@@ -32,6 +32,21 @@ key stays on the maintainer’s computer. This is local release automation,
 not unattended signing on GitHub Actions. Review the source before installing
 or updating the local publisher.
 
+## Promoting the first stable release
+
+Build and sign v1.0.0 as a pre-release while the repository remains private.
+Test those exact signed package bytes; do not rebuild or replace them for
+promotion. After the maintainer has reviewed the repository history, approved
+the launch and confirmed the release tag points to the reviewed commit, use
+GitHub's release editor to remove the pre-release flag and mark it latest.
+Changing repository visibility is a separate explicit maintainer decision.
+Do not promote an untested or unsigned build.
+
+Future experimental 1.x releases need a channel-aware recovery policy
+before distribution; the initial stable series excludes 0.x recovery,
+but the signature currently authenticates package bytes rather than
+GitHub's mutable pre-release flag.
+
 ## Signing a build
 
 Download the artifact for the exact reviewed successful workflow run.
@@ -72,5 +87,5 @@ and an explicit operation and numeric version. It verifies the pinned
 signature, exact package hash, metadata and installed version before
 invoking APT with fixed options. It is not setuid and still requires
 administrator authorisation. Manual copied commands verify as the
-calling user and do not use this helper. Runtime testing and further
-security review are required before stable release.
+calling user and do not use this helper. The update and rollback cycle has been exercised on the maintainer's
+Pop!_OS desktop. This is not an independent security audit.
