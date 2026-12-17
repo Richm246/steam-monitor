@@ -1,0 +1,14 @@
+[Desktop Entry]
+Name=Steam Monitor
+Comment=Steam download monitor for COSMIC
+Type=Application
+Icon=io.github.rich.SteamDownloads
+Exec=steam-downloads-applet %F
+Terminal=false
+StartupNotify=true
+Categories=COSMIC
+Keywords=COSMIC
+NoDisplay=true
+X-CosmicApplet=true
+X-CosmicHoverPopup=Auto
+MimeType=
