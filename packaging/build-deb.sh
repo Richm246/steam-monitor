@@ -80,7 +80,7 @@ Architecture: $ARCH
 Maintainer: Richm246 <$EMAIL>
 Section: utils
 Priority: optional
-Depends: $DEPS, cosmic-panel, libnotify-bin
+Depends: $DEPS, cosmic-panel, libnotify-bin, curl, ca-certificates
 Homepage: https://github.com/Richm246/steam-monitor
 Description: Real-time Steam download monitor for COSMIC
  Monitor and control Steam downloads directly from the
