@@ -1,0 +1,74 @@
+name: Build Steam Monitor
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Linux packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_TERM_COLOR: always
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            pkg-config \
+            cmake \
+            libwayland-dev \
+            libxkbcommon-dev \
+            libfontconfig1-dev \
+            libfreetype6-dev \
+            libexpat1-dev \
+            libdbus-1-dev \
+            libssl-dev \
+            dpkg-dev \
+            rpm
+
+      - name: Prepare Rust
+        run: |
+          rustup update stable
+          rustup default stable
+          rustc --version
+          cargo --version
+
+      - name: Prepare package metadata
+        run: |
+          git config --local user.email "$(git show -s --format=%ae HEAD)"
+
+      - name: Check source
+        run: cargo check --locked
+
+      - name: Build Debian package
+        run: bash packaging/build-deb.sh
+
+      - name: Build generic Linux archive
+        run: bash packaging/build-tar.sh
+
+      - name: Build experimental RPM
+        run: bash packaging/build-rpm.sh
+
+      - name: Prepare Arch package recipe
+        run: bash packaging/prepare-arch.sh
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: steam-monitor-linux-packages
+          path: ../packages/
+          if-no-files-found: error
+          retention-days: 7
