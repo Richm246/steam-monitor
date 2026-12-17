@@ -29,6 +29,12 @@ gh api -H "Accept: application/vnd.github.raw+json" \
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
 [[ $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 1
 tag="v$version"
+# Refuse existing tags, including tags with no release attached.
+existing=$(gh api "repos/$REPO/git/matching-refs/tags/$tag" --jq '.[].ref')
+if grep -Fxq "refs/tags/$tag" <<< "$existing"; then
+    echo "Tag already exists; refusing to replace it." >&2
+    exit 1
+fi
 # Pin the public key independently of any downloaded release or build.
 cat > trusted-key.pem <<'KEY'
 -----BEGIN PUBLIC KEY-----
@@ -77,7 +83,7 @@ sha256sum --strict -c SHA256SUMS
 
 # Create the release with all signed assets in one invocation.
 # gh uploads to a draft first and publishes only after upload succeeds.
-# Do not replace any existing release or move an existing tag.
+# The tag was checked above; the release command refuses existing releases.
 gh release create "$tag" --repo "$REPO" --target "$commit" --prerelease \
     --title "Steam Monitor $tag" --notes-file ../notes.md \
     "${files[@]}" SHA256SUMS SHA256SUMS.sig
