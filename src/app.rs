@@ -543,7 +543,7 @@ impl cosmic::Application for AppModel {
                 self.install_result = Some(result);
             }
             Message::RestartApplet => {
-                if !self.update_installing && matches!(self.install_result, Some(Ok(_))) {
+                if !self.update_installing && !self.update_pending && (self.prefs.private_test || matches!(self.install_result, Some(Ok(_)))) {
                     // COSMIC supervises applets and respawns failed processes with a fresh
                     // Wayland socket. A clean exit deliberately stops the applet.
                     eprintln!("Steam Monitor: requesting supervisor restart after update");
@@ -1000,6 +1000,9 @@ impl AppModel {
         }
         if self.copy_requested {
             options = options.push(widget::text::caption("Copy requested. Paste into a text editor to verify before running."));
+        }
+        if self.prefs.private_test && !self.update_pending && !self.update_installing && !self.update_confirm && !matches!(self.install_result, Some(Ok(_))) {
+            options = options.push(widget::button::standard("Test applet restart").on_press(Message::RestartApplet));
         }
         options = options.push(widget::button::standard("Open GitHub releases").on_press(Message::OpenReleases));
         let content = widget::column::with_capacity(2).spacing(12).padding(16)
