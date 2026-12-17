@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.4
+
+- Request a supervised COSMIC applet restart instead of a clean exit after an upgrade.
+- Add an independent restart test in private testing mode.
+- Shorten successful update notifications.
+
 ## 0.9.3
 
 - Remember the opt-in private pre-release testing preference across restarts.
