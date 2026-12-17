@@ -14,6 +14,7 @@ Requires: cosmic-panel
 Requires: /usr/bin/notify-send
 Requires: /usr/bin/curl
 Requires: ca-certificates
+Requires: /usr/bin/openssl
 Requires: glibc >= 2.39
 
 %description
