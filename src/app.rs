@@ -19,6 +19,7 @@ pub struct AppModel {
     update_pending: bool,
     update_result: Option<Result<Option<crate::updates::Release>, String>>,
     private_test: bool,
+    copy_requested: bool,
     uninstall_command: Option<String>,
     previous_events: Option<crate::notifications::Events>,
     colour_draft: Option<String>,
@@ -502,6 +503,7 @@ impl cosmic::Application for AppModel {
         match message {
             Message::OpenUpdates => {
                 self.updates_open = !self.updates_open;
+                self.copy_requested = false;
                 if self.updates_open {
                     return Task::perform(async { tokio::task::spawn_blocking(|| crate::updates::uninstall_command().to_string()).await.unwrap_or_default() }, |command| cosmic::Action::App(Message::PackageCommand(command)));
                 }
@@ -524,6 +526,7 @@ impl cosmic::Application for AppModel {
             }
             Message::PackageCommand(command) => { self.uninstall_command = Some(command); }
             Message::CopyCommand(command) => {
+                self.copy_requested = true;
                 return cosmic::iced::clipboard::write(command);
             }
             Message::OpenReleases => {
@@ -875,18 +878,30 @@ impl AppModel {
         options = options.push(check);
         match &self.update_result {
             Some(Ok(Some(release))) => {
-                options = options.push(widget::text::body(format!("Available version: {}", release.tag_name)));
-                if crate::updates::newer(release) {
+                options = options.push(widget::text::body(format!("Latest release: {}", release.tag_name)));
+                if crate::updates::compare(release) == Some(std::cmp::Ordering::Greater) {
                     options = options.push(widget::text::heading("Update available"));
                     if let Some(command) = crate::updates::install_command(release, self.private_test, self.uninstall_command.as_deref().unwrap_or_default()) {
                         options = options.push(widget::button::standard("Copy installation command").on_press(Message::CopyCommand(command)));
                     }
+                } else if crate::updates::compare(release) == Some(std::cmp::Ordering::Less) {
+                    options = options.push(widget::text::body("You're running a newer development version."));
                 } else {
                     options = options.push(widget::text::body("You're up to date"));
                 }
                 if let Some(notes) = &release.body {
-                    options = options.push(widget::text::heading("Release notes"))
-                        .push(widget::text::caption(notes.chars().take(5000).collect::<String>()));
+                    options = options.push(widget::text::heading("Release notes"));
+                    let mut lines = widget::column::with_capacity(16).spacing(4);
+                    for (heading, line) in crate::updates::note_lines(notes) {
+                        if heading {
+                            lines = lines.push(widget::text::heading(line));
+                        } else if line.is_empty() {
+                            lines = lines.push(widget::text::caption(" "));
+                        } else {
+                            lines = lines.push(widget::text::caption(line));
+                        }
+                    }
+                    options = options.push(lines);
                 }
             }
             Some(Ok(None)) => { options = options.push(widget::text::caption("No matching releases found.")); }
@@ -897,12 +912,15 @@ impl AppModel {
         if uninstall.starts_with("sudo ") {
             options = options.push(widget::button::standard("Copy uninstallation command").on_press(Message::CopyCommand(uninstall.to_string())));
         }
+        if self.copy_requested {
+            options = options.push(widget::text::caption("Copy requested. Paste into a text editor to verify before running."));
+        }
         options = options.push(widget::button::standard("Open GitHub releases").on_press(Message::OpenReleases));
         let content = widget::column::with_capacity(2).spacing(12).padding(16)
             .push(widget::row::with_capacity(2).spacing(12)
                 .push(widget::button::standard("← Back").on_press(Message::OpenUpdates))
                 .push(widget::text::heading("Software updates")))
-            .push(widget::scrollable(options).height(Length::Fixed(420.0)));
+            .push(widget::container(widget::scrollable(widget::container(options).padding([0, 12])).height(Length::Shrink)).max_height(420.0));
         if self.prefs.solid_black { black_popup(content) } else { self.core.applet.popup_container(content).into() }
     }
 
