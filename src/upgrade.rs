@@ -126,7 +126,7 @@ pub async fn install(tag: String, private: bool) -> Result<String, String> {
     std::fs::set_permissions(&package, std::fs::Permissions::from_mode(0o644)).map_err(|_| "Cannot prepare package access")?;
     // The desktop's polkit agent asks the user to authorise apt-get.
     // Do not time out or kill a privileged package manager mid-transaction.
-    let status = Command::new("/usr/bin/pkexec").arg("/usr/bin/apt-get")
+    let status = Command::new("/usr/bin/pkexec").arg("--disable-internal-agent").arg("/usr/bin/apt-get")
         .args(["--assume-yes", "--no-remove", "install"]).arg(&package)
         .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
         .status().await.map_err(|_| "Could not start graphical authentication")?;
