@@ -9,7 +9,7 @@ BINARY=steam-downloads-applet
 
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
 ARCH=$(dpkg --print-architecture)
-EMAIL=$(git config --local user.email)
+EMAIL="Richm246@users.noreply.github.com"
 
 OUTPUT="$(realpath -m ../packages)"
 mkdir -p "$OUTPUT"
