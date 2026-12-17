@@ -150,8 +150,44 @@ pub fn find_recovery() -> Option<Recovery> {
     candidates.into_iter().max_by_key(|candidate| number(&candidate.tag))
 }
 
+const INSTALLER: &str = "/usr/libexec/steam-monitor-install";
+
+fn bundle(dir: &Path, package: &Path) -> Result<std::fs::File, String> {
+    use std::io::{Read, Write, Seek, SeekFrom};
+    use std::os::unix::fs::OpenOptionsExt;
+    let path = dir.join("install-stream");
+    let mut out = std::fs::OpenOptions::new().read(true).write(true).create_new(true)
+        .mode(0o600).open(&path).map_err(|_| "Cannot create installation stream")?;
+    for (source, min, max) in [(dir.join("SHA256SUMS"), 1, 65536), (dir.join("SHA256SUMS.sig"), 64, 64), (package.to_path_buf(), 1, 256 * 1024 * 1024)] {
+        if !regular_file(&source) { return Err("Invalid installation stream input".into()); }
+        let input = std::fs::File::open(&source).map_err(|_| "Cannot open verified package")?;
+        let size = input.metadata().map_err(|_| "Cannot inspect package")?.len();
+        if !(min..=max).contains(&size) { return Err("Invalid installation stream size".into()); }
+        out.write_all(&size.to_be_bytes()).map_err(|_| "Cannot write installation stream")?;
+        if std::io::copy(&mut input.take(size), &mut out).map_err(|_| "Cannot stage installation stream")? != size {
+            return Err("Incomplete installation stream".into());
+        }
+    }
+    out.flush().map_err(|_| "Cannot flush installation stream")?;
+    out.seek(SeekFrom::Start(0)).map_err(|_| "Cannot rewind installation stream")?;
+    Ok(out)
+}
+
+async fn privileged_install(mode: &str, target: &str, dir: &Path, package: &Path) -> Result<(), String> {
+    let dir = dir.to_path_buf();
+    let package = package.to_path_buf();
+    let input = tokio::task::spawn_blocking(move || bundle(&dir, &package)).await
+        .map_err(|_| "Cannot prepare installation stream")??;
+    // The installed helper receives data only, never user-selected paths.
+    // It re-verifies in a private root-owned directory after authentication.
+    let status = Command::new("/usr/bin/pkexec").arg("--disable-internal-agent").arg(INSTALLER)
+        .arg(mode).arg(target).stdin(Stdio::from(input)).stdout(Stdio::null())
+        .stderr(Stdio::inherit()).status().await.map_err(|_| "Could not start graphical authentication")?;
+    if !status.success() { return Err("Authentication cancelled, package rejected, or installation failed.".into()); }
+    Ok(())
+}
+
 pub async fn rollback(candidate: Recovery) -> Result<String, String> {
-    use std::os::unix::fs::PermissionsExt;
     if !older(&candidate.tag) { return Err("Recovery version is not eligible for signed rollback.".into()); }
     if installed_version().await? != format!("{}-1", crate::updates::CURRENT) {
         return Err("Installed package differs from running applet. Restart first.".into());
@@ -166,13 +202,8 @@ pub async fn rollback(candidate: Recovery) -> Result<String, String> {
         std::fs::copy(source, staged.0.join(name)).map_err(|_| "Cannot read recovery files")?;
     }
     let package = verify(&candidate.tag, &staged.0).await?;
-    std::fs::set_permissions(&staged.0, std::fs::Permissions::from_mode(0o755)).map_err(|_| "Cannot prepare APT access")?;
-    std::fs::set_permissions(&package, std::fs::Permissions::from_mode(0o644)).map_err(|_| "Cannot prepare package access")?;
-    let status = Command::new("/usr/bin/pkexec").arg("--disable-internal-agent").arg("/usr/bin/apt-get")
-        .args(["--assume-yes", "--no-remove", "--allow-downgrades", "install"]).arg(&package)
-        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
-        .status().await.map_err(|_| "Could not start graphical authentication")?;
-    if !status.success() { return Err("Rollback cancelled or package manager failed. Recovery files retained.".into()); }
+    privileged_install("rollback", version, &staged.0, &package).await
+        .map_err(|e| format!("{e} Recovery files retained."))?;
     if installed_version().await? != format!("{version}-1") {
         return Err("APT did not confirm the recovery version. Recovery files retained.".into());
     }
@@ -182,10 +213,10 @@ pub async fn rollback(candidate: Recovery) -> Result<String, String> {
 pub fn supported(uninstall: &str) -> bool {
     uninstall == "sudo apt remove steam-monitor" && std::env::consts::ARCH == "x86_64"
         && Path::new("/usr/bin/pkexec").is_file() && Path::new("/usr/bin/apt-get").is_file()
+        && Path::new(INSTALLER).is_file()
 }
 
 pub async fn install(tag: String, private: bool) -> Result<String, String> {
-    use std::os::unix::fs::PermissionsExt;
     let current = crate::updates::CURRENT;
     let target = tag_version(&tag).ok_or("Invalid target version")?;
     let installed = installed_version().await?;
@@ -201,17 +232,8 @@ pub async fn install(tag: String, private: bool) -> Result<String, String> {
     let recovery = backup(&old, &previous.0)?;
     let next = work().await?;
     let package = fetch(&tag, private, &next.0).await?;
-    std::fs::set_permissions(&next.0, std::fs::Permissions::from_mode(0o755)).map_err(|_| "Cannot prepare APT access")?;
-    std::fs::set_permissions(&package, std::fs::Permissions::from_mode(0o644)).map_err(|_| "Cannot prepare package access")?;
-    // The desktop's polkit agent asks the user to authorise apt-get.
-    // Do not time out or kill a privileged package manager mid-transaction.
-    let status = Command::new("/usr/bin/pkexec").arg("--disable-internal-agent").arg("/usr/bin/apt-get")
-        .args(["--assume-yes", "--no-remove", "install"]).arg(&package)
-        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
-        .status().await.map_err(|_| "Could not start graphical authentication")?;
-    if !status.success() {
-        return Err(format!("Update cancelled or package manager failed. Recovery package: {}", recovery.display()));
-    }
+    privileged_install("upgrade", target, &next.0, &package).await
+        .map_err(|e| format!("{e} Recovery package: {}", recovery.display()))?;
     if installed_version().await? != format!("{target}-1") {
         return Err(format!("APT did not confirm the new version. Recovery package: {}", recovery.display()));
     }
