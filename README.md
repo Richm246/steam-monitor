@@ -57,12 +57,40 @@ Decky Loader and Python are not runtime requirements.
 
 Installation packages are currently in development.
 
+## Updates and recovery
+
+Open Settings > Software updates to check for a release. Automatic checks
+are optional; package changes always require explicit confirmation.
+Public checks use curl and trusted CA certificates. Private pre-release
+testing is opt-in and uses the existing GitHub CLI login.
+
+The experimental graphical installer supports x86_64 Debian-based
+systems using APT and a working polkit authentication agent. It verifies
+the downloaded packages against the release checksums and saves the
+currently installed release package before upgrading.
+
+If an older recovery package exists, select Restore in Software updates.
+The package is rechecked against its saved checksum and metadata before
+APT is invoked. A rollback may work offline if dependencies are already
+available. Restart the applet after the package change.
+
+Recovery files are retained under
+`$XDG_CACHE_HOME/steam-monitor/recovery` (or
+`~/.cache/steam-monitor/recovery` when XDG_CACHE_HOME is unset).
+If the applet cannot start, use the saved Debian package with your
+system package manager after verifying the specific package against its
+saved checksum. Do not install a package that fails verification.
+
+Checksums establish integrity against the accompanying manifest, not an
+independent signature. Automatic crash rollback is not implemented.
+Keep recovery packages until the new version is working.
+
 ## Roadmap
 
-- Debian installation package
-- Built-in update checker
-- Copy installation and uninstallation commands
-- Integrated updates and rollback
+- Complete runtime validation of graphical update and rollback.
+- Independent release authenticity verification.
+- Native package installation tests on Fedora and Arch.
+- Public release and installation documentation.
 
 ## Credits
 
