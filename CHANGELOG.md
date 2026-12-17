@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.2
+
+- Optional checks at startup and every six hours; optional desktop update notifications.
+- Experimental graphical Debian/Ubuntu/Pop!_OS upgrade with explicit confirmation and polkit authentication.
+- Verify release checksums and package metadata; save a recovery package before installation.
+- Verify the installed package version after APT completes.
+- Manual rollback recovery; automatic rollback is not yet implemented.
+
 ## 0.9.1
 
 - Clearer release comparison, including development builds newer than published releases.
