@@ -539,11 +539,16 @@ impl cosmic::Application for AppModel {
             }
             Message::UpgradeFinished(result) => {
                 self.update_installing = false;
-                if let Ok(message) = &result { crate::notifications::send("Steam Monitor updated", message.clone(), 0); }
+                if result.is_ok() { crate::notifications::send("Steam Monitor updated", "Installation complete. Open Software updates and restart the applet.".into(), 0); }
                 self.install_result = Some(result);
             }
             Message::RestartApplet => {
-                if !self.update_installing && matches!(self.install_result, Some(Ok(_))) { std::process::exit(0); }
+                if !self.update_installing && matches!(self.install_result, Some(Ok(_))) {
+                    // COSMIC supervises applets and respawns failed processes with a fresh
+                    // Wayland socket. A clean exit deliberately stops the applet.
+                    eprintln!("Steam Monitor: requesting supervisor restart after update");
+                    std::process::exit(1);
+                }
             }
             Message::OpenUpdates => {
                 self.updates_open = !self.updates_open;
