@@ -53,6 +53,9 @@ jobs:
       - name: Restore Rust build cache
         uses: Swatinem/rust-cache@v2
 
+      - name: Test update checker
+        run: cargo test --release --locked --bin steam-downloads-applet updates::tests
+
       - name: Build Debian package
         run: bash packaging/build-deb.sh
 
