@@ -18,6 +18,10 @@ fn version(tag: &str) -> Option<(u64,u64,u64)> {
     if parts.next().is_some() { return None; }
     Some(result)
 }
+pub fn is_newer_tag(tag: &str) -> bool {
+    matches!((version(tag), version(CURRENT)), (Some(a), Some(b)) if a > b)
+}
+
 pub fn compare(release: &Release) -> Option<Ordering> {
     Some(version(&release.tag_name)?.cmp(&version(CURRENT)?))
 }
