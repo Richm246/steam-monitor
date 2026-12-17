@@ -91,7 +91,7 @@ See [release signing](docs/release-signing.md) for the trust model.
 ## Roadmap
 
 - Complete runtime validation of graphical update and rollback.
-- Signed update and rollback runtime tests and privileged-boundary review.
+- Signed update and rollback runtime tests, including the root-owned Debian installer introduced in v0.9.7.
 - Native package installation tests on Fedora and Arch.
 - Public release and installation documentation.
 
