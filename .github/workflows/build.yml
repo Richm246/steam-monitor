@@ -65,6 +65,12 @@ jobs:
       - name: Prepare Arch package recipe
         run: bash packaging/prepare-arch.sh
 
+      - name: Generate release checksums
+        run: |
+          cd ../packages
+          sha256sum steam-monitor_*.deb steam-monitor-*.rpm steam-monitor-*.tar.gz > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+
       - name: Resolve package directory
         id: package-path
         run: |
