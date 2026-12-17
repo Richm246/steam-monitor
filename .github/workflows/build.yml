@@ -36,6 +36,7 @@ jobs:
             libexpat1-dev \
             libdbus-1-dev \
             libssl-dev \
+            openssl \
             dpkg-dev \
             rpm
 
