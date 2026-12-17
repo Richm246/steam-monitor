@@ -84,7 +84,8 @@ checking the specific package against the authenticated checksum. Do not install
 
 From v0.9.6, unsigned releases and invalid signatures are rejected by
 the updater. Older unsigned recovery packages are not offered for
-graphical rollback. Automatic crash rollback is not implemented.
+graphical rollback. From v0.9.8, recovery also requires v0.9.7 or newer
+to retain the hardened installer. Automatic crash rollback is not implemented.
 Keep signed recovery packages until the new version is working.
 See [release signing](docs/release-signing.md) for the trust model.
 
