@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0
+
+- First stable release candidate of Steam Monitor, a native Rust COSMIC panel applet.
+- Real-time Steam download progress, queue, artwork, speed, ETA, pause/resume and notifications.
+- Customisable appearance and persistent preferences.
+- Signed release verification, confirmed Debian graphical updates and local recovery.
+- Fix compiled-version comparison and test it against the release tag parser.
+- Pop!_OS 24.04 x86_64 is the tested platform; Fedora and Arch packaging remain experimental.
+
 ## 0.9.9
 
 - Require a signed release manifest in the standalone installer and generate Arch recipes from trusted source.
