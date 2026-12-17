@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.5
+
+- Discover the newest older locally saved Debian recovery package.
+- Add confirmed graphical rollback with package checksum and identity verification, polkit authentication and installed-version verification.
+- Preserve recovery files and user preferences when restoring a package.
+- Allow offline rollback when dependencies are already available locally.
+- Automatic crash recovery and independent release signatures remain future work.
+
 ## 0.9.4
 
 - Request a supervised COSMIC applet restart instead of a clean exit after an upgrade.
