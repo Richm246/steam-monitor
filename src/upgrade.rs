@@ -54,6 +54,15 @@ async fn fetch(tag: &str, private: bool, dir: &Path) -> Result<PathBuf, String> 
             output(cmd, 190).await?;
         }
     }
+    verify(tag, dir).await
+}
+
+async fn verify(tag: &str, dir: &Path) -> Result<PathBuf, String> {
+    let version = tag_version(tag).ok_or("Invalid release version")?;
+    let file = format!("steam-monitor_{version}-1_amd64.deb");
+    if !regular_file(&dir.join(&file)) || !regular_file(&dir.join("SHA256SUMS")) {
+        return Err("Missing or invalid recovery/package files".into());
+    }
     let sums = std::fs::read_to_string(dir.join("SHA256SUMS")).map_err(|_| "Missing release checksums")?;
     let expected = sums.lines().filter_map(|line| line.split_once("  ")).find(|(hash, name)| *name == file && hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())).ok_or("Package checksum missing")?.0;
     let mut cmd = Command::new("/usr/bin/sha256sum");
@@ -100,6 +109,74 @@ fn backup(package: &Path, work: &Path) -> Result<PathBuf, String> {
     Ok(dest)
 }
 
+fn regular_file(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_file())
+}
+
+#[derive(Debug, Clone)]
+pub struct Recovery {
+    pub tag: String,
+    directory: PathBuf,
+}
+
+fn number(tag: &str) -> Option<(u64, u64, u64)> {
+    let mut parts = tag_version(tag)?.split('.');
+    Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
+}
+
+fn older(tag: &str) -> bool {
+    matches!((number(tag), number(&format!("v{}", crate::updates::CURRENT))), (Some(a), Some(b)) if a < b)
+}
+
+// Only consider previously saved local copies, never arbitrary paths from release notes.
+pub fn find_recovery() -> Option<Recovery> {
+    let root = cache_root().ok()?;
+    let mut candidates = Vec::new();
+    for entry in std::fs::read_dir(root).ok()?.flatten() {
+        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) { continue; }
+        let dir = entry.path();
+        if !entry.file_name().to_string_lossy().starts_with("steam-monitor-update.") || !regular_file(&dir.join("SHA256SUMS")) { continue; }
+        let Ok(files) = std::fs::read_dir(&dir) else { continue; };
+        for file in files.flatten() {
+            if !file.file_type().is_ok_and(|kind| kind.is_file()) { continue; }
+            let name = file.file_name();
+            let Some(version) = name.to_str().and_then(|name| name.strip_prefix("steam-monitor_")).and_then(|name| name.strip_suffix("-1_amd64.deb")) else { continue; };
+            let tag = format!("v{version}");
+            if older(&tag) { candidates.push(Recovery { tag, directory: dir.clone() }); }
+        }
+    }
+    candidates.into_iter().max_by_key(|candidate| number(&candidate.tag))
+}
+
+pub async fn rollback(candidate: Recovery) -> Result<String, String> {
+    use std::os::unix::fs::PermissionsExt;
+    if !older(&candidate.tag) { return Err("Recovery version is not older than the running applet.".into()); }
+    if installed_version().await? != format!("{}-1", crate::updates::CURRENT) {
+        return Err("Installed package differs from running applet. Restart first.".into());
+    }
+    let version = tag_version(&candidate.tag).ok_or("Invalid recovery version")?;
+    let file = format!("steam-monitor_{version}-1_amd64.deb");
+    // Stage a private copy and recheck it immediately before requesting privilege.
+    let staged = work().await?;
+    for name in [&file[..], "SHA256SUMS"] {
+        let source = candidate.directory.join(name);
+        if !regular_file(&source) { return Err("Recovery files are missing or invalid.".into()); }
+        std::fs::copy(source, staged.0.join(name)).map_err(|_| "Cannot read recovery files")?;
+    }
+    let package = verify(&candidate.tag, &staged.0).await?;
+    std::fs::set_permissions(&staged.0, std::fs::Permissions::from_mode(0o755)).map_err(|_| "Cannot prepare APT access")?;
+    std::fs::set_permissions(&package, std::fs::Permissions::from_mode(0o644)).map_err(|_| "Cannot prepare package access")?;
+    let status = Command::new("/usr/bin/pkexec").arg("--disable-internal-agent").arg("/usr/bin/apt-get")
+        .args(["--assume-yes", "--no-remove", "--allow-downgrades", "install"]).arg(&package)
+        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
+        .status().await.map_err(|_| "Could not start graphical authentication")?;
+    if !status.success() { return Err("Rollback cancelled or package manager failed. Recovery files retained.".into()); }
+    if installed_version().await? != format!("{version}-1") {
+        return Err("APT did not confirm the recovery version. Recovery files retained.".into());
+    }
+    Ok(format!("Restored {}. Restart Steam Monitor to use it. Your settings were not changed.", candidate.tag))
+}
+
 pub fn supported(uninstall: &str) -> bool {
     uninstall == "sudo apt remove steam-monitor" && std::env::consts::ARCH == "x86_64"
         && Path::new("/usr/bin/pkexec").is_file() && Path::new("/usr/bin/apt-get").is_file()
@@ -142,6 +219,12 @@ pub async fn install(tag: String, private: bool) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn version_ordering() {
+        assert!(number("v0.10.0") > number("v0.9.9"));
+        assert_eq!(number("v01.2.3"), None);
+        assert!(!older(&format!("v{}", crate::updates::CURRENT)));
+    }
     #[test]
     fn valid_tags() {
         assert_eq!(tag_version("v0.9.3"), Some("0.9.3"));
