@@ -61,16 +61,17 @@ Installation packages are currently in development.
 
 Open Settings > Software updates to check for a release. Automatic checks
 are optional; package changes always require explicit confirmation.
-Public checks use curl and trusted CA certificates. Private pre-release
+Public checks use curl and trusted CA certificates; signed package verification requires OpenSSL 3. Private pre-release
 testing is opt-in and uses the existing GitHub CLI login.
 
 The experimental graphical installer supports x86_64 Debian-based
 systems using APT and a working polkit authentication agent. It verifies
-the downloaded packages against the release checksums and saves the
+the signed release manifest using its pinned Ed25519 public key, then
+checks the downloaded packages against the authenticated checksums and saves the
 currently installed release package before upgrading.
 
 If an older recovery package exists, select Restore in Software updates.
-The package is rechecked against its saved checksum and metadata before
+The saved manifest signature, checksum and package metadata are rechecked before
 APT is invoked. A rollback may work offline if dependencies are already
 available. Restart the applet after the package change.
 
@@ -78,17 +79,19 @@ Recovery files are retained under
 `$XDG_CACHE_HOME/steam-monitor/recovery` (or
 `~/.cache/steam-monitor/recovery` when XDG_CACHE_HOME is unset).
 If the applet cannot start, use the saved Debian package with your
-system package manager after verifying the specific package against its
-saved checksum. Do not install a package that fails verification.
+system package manager after verifying its manifest signature with a trusted public key and
+checking the specific package against the authenticated checksum. Do not install a package that fails verification.
 
-Checksums establish integrity against the accompanying manifest, not an
-independent signature. Automatic crash rollback is not implemented.
-Keep recovery packages until the new version is working.
+From v0.9.6, unsigned releases and invalid signatures are rejected by
+the updater. Older unsigned recovery packages are not offered for
+graphical rollback. Automatic crash rollback is not implemented.
+Keep signed recovery packages until the new version is working.
+See [release signing](docs/release-signing.md) for the trust model.
 
 ## Roadmap
 
 - Complete runtime validation of graphical update and rollback.
-- Independent release authenticity verification.
+- Signed update and rollback runtime tests and privileged-boundary review.
 - Native package installation tests on Fedora and Arch.
 - Public release and installation documentation.
 
