@@ -19,6 +19,7 @@ pub struct AppModel {
     update_pending: bool,
     update_result: Option<Result<Option<crate::updates::Release>, String>>,
     private_test: bool,
+    uninstall_command: Option<String>,
     previous_events: Option<crate::notifications::Events>,
     colour_draft: Option<String>,
     colour_invalid: bool,
@@ -37,6 +38,7 @@ pub enum Message {
     UpdateResult(Result<Option<crate::updates::Release>, String>),
     TogglePrivateTest,
     CopyCommand(String),
+    PackageCommand(String),
     OpenReleases,
     ToggleCompletionNotifications,
     ToggleErrorNotifications,
@@ -500,6 +502,9 @@ impl cosmic::Application for AppModel {
         match message {
             Message::OpenUpdates => {
                 self.updates_open = !self.updates_open;
+                if self.updates_open {
+                    return Task::perform(async { tokio::task::spawn_blocking(|| crate::updates::uninstall_command().to_string()).await.unwrap_or_default() }, |command| cosmic::Action::App(Message::PackageCommand(command)));
+                }
             }
             Message::TogglePrivateTest => {
                 if !self.update_pending {
@@ -517,6 +522,7 @@ impl cosmic::Application for AppModel {
                 self.update_pending = false;
                 self.update_result = Some(result);
             }
+            Message::PackageCommand(command) => { self.uninstall_command = Some(command); }
             Message::CopyCommand(command) => {
                 return cosmic::iced::clipboard::write(command);
             }
@@ -872,7 +878,7 @@ impl AppModel {
                 options = options.push(widget::text::body(format!("Available version: {}", release.tag_name)));
                 if crate::updates::newer(release) {
                     options = options.push(widget::text::heading("Update available"));
-                    if let Some(command) = crate::updates::install_command(release, self.private_test) {
+                    if let Some(command) = crate::updates::install_command(release, self.private_test, self.uninstall_command.as_deref().unwrap_or_default()) {
                         options = options.push(widget::button::standard("Copy installation command").on_press(Message::CopyCommand(command)));
                     }
                 } else {
@@ -887,7 +893,7 @@ impl AppModel {
             Some(Err(error)) => { options = options.push(widget::text::caption(error.clone())); }
             None => {}
         }
-        let uninstall = crate::updates::uninstall_command();
+        let uninstall = self.uninstall_command.as_deref().unwrap_or_default();
         if uninstall.starts_with("sudo ") {
             options = options.push(widget::button::standard("Copy uninstallation command").on_press(Message::CopyCommand(uninstall.to_string())));
         }
