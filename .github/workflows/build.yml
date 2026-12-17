@@ -78,6 +78,9 @@ jobs:
           sha256sum steam-monitor_*.deb steam-monitor-*.rpm steam-monitor-*.tar.gz > SHA256SUMS
           sha256sum --strict -c SHA256SUMS
 
+      - name: Test signed standalone installer without installing
+        run: bash packaging/test-install.sh
+
       - name: Resolve package directory
         id: package-path
         run: |
