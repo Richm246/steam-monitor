@@ -13,8 +13,15 @@ pub struct Release {
     pub draft: bool,
 }
 fn version(tag: &str) -> Option<(u64,u64,u64)> {
-    let mut parts = tag.strip_prefix('v').unwrap_or(tag).split('.');
-    let result = (parts.next()?.parse().ok()?, parts.next()?.parse().ok()?, parts.next()?.parse().ok()?);
+    let mut parts = tag.strip_prefix('v')?.split('.');
+    let mut next = || {
+        let part = parts.next()?;
+        if part.is_empty() || (part.len() > 1 && part.starts_with('0')) || !part.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        part.parse::<u64>().ok()
+    };
+    let result = (next()?, next()?, next()?);
     if parts.next().is_some() { return None; }
     Some(result)
 }
@@ -41,6 +48,13 @@ pub fn note_lines(notes: &str) -> Vec<(bool, String)> {
         (false, line.to_string())
     }).collect()
 }
+fn select_release(releases: Vec<Release>, test_private: bool) -> Option<Release> {
+    releases.into_iter().filter(|r| {
+        !r.draft && (test_private || !r.prerelease)
+            && version(&r.tag_name).is_some_and(|v| test_private || v >= (1, 0, 0))
+    }).max_by_key(|r| version(&r.tag_name))
+}
+
 pub async fn check(test_private: bool) -> Result<Option<Release>, String> {
     let api = "https://api.github.com/repos/Richm246/steam-monitor/releases?per_page=100";
     let mut command = if test_private {
@@ -61,7 +75,7 @@ pub async fn check(test_private: bool) -> Result<Option<Release>, String> {
     }
     let releases: Vec<Release> = serde_json::from_slice(&output.stdout)
         .map_err(|_| "Invalid release response".to_string())?;
-    Ok(releases.into_iter().filter(|r| !r.draft && (test_private || !r.prerelease) && version(&r.tag_name).is_some()).max_by_key(|r| version(&r.tag_name)))
+    Ok(select_release(releases, test_private))
 }
 pub fn uninstall_command() -> &'static str {
     if installed("dpkg-query", &["-W", "-f=${Status}", "steam-monitor"], Some("install ok installed")) {
@@ -103,6 +117,21 @@ mod tests {
         assert_eq!(version("v1.0.0"), Some((1,0,0)));
         assert_eq!(version("v1.0.0-rc1"), None);
         assert_eq!(version("v1.0.0.1"), None);
+        assert_eq!(version("v01.0.0"), None);
+        assert_eq!(version("1.0.0"), None);
+    }
+    #[test]
+    fn stable_channel_excludes_test_and_draft_releases() {
+        let release = |tag: &str, prerelease, draft| Release { tag_name: tag.into(), body: None, prerelease, draft };
+        let releases = vec![
+            release("v0.9.9", false, false),
+            release("v1.0.0", false, false),
+            release("v1.1.0", true, false),
+            release("v2.0.0", false, true),
+            release("v03.0.0", false, false),
+        ];
+        assert_eq!(select_release(releases.clone(), false).unwrap().tag_name, "v1.0.0");
+        assert_eq!(select_release(releases, true).unwrap().tag_name, "v1.1.0");
     }
     #[test]
     fn copied_command_requires_signature() {
