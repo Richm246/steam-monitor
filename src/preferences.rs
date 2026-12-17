@@ -21,6 +21,8 @@ pub struct Preferences {
     pub speed_mbps: bool,
     pub notify_complete: bool,
     pub notify_errors: bool,
+    pub auto_updates: bool,
+    pub notify_updates: bool,
 }
 
 impl Default for Preferences {
@@ -41,6 +43,8 @@ impl Default for Preferences {
             speed_mbps: true,
             notify_complete: true,
             notify_errors: true,
+            auto_updates: false,
+            notify_updates: true,
         }
     }
 }
