@@ -127,7 +127,7 @@ fn number(tag: &str) -> Option<(u64, u64, u64)> {
 }
 
 fn older(tag: &str) -> bool {
-    matches!((number(tag), number(&format!("v{}", crate::updates::CURRENT))), (Some(a), Some(b)) if a >= (0, 9, 7) && a < b)
+    matches!((number(tag), number(&format!("v{}", crate::updates::CURRENT))), (Some(a), Some(b)) if a >= (0, 9, 7) && a < b && (b < (1, 0, 0) || a >= (1, 0, 0)))
 }
 
 // Only consider previously saved local copies, never arbitrary paths from release notes.
