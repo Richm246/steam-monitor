@@ -127,7 +127,7 @@ fn number(tag: &str) -> Option<(u64, u64, u64)> {
 }
 
 fn older(tag: &str) -> bool {
-    matches!((number(tag), number(&format!("v{}", crate::updates::CURRENT))), (Some(a), Some(b)) if a >= (0, 9, 6) && a < b)
+    matches!((number(tag), number(&format!("v{}", crate::updates::CURRENT))), (Some(a), Some(b)) if a >= (0, 9, 7) && a < b)
 }
 
 // Only consider previously saved local copies, never arbitrary paths from release notes.
@@ -248,6 +248,7 @@ mod tests {
         assert!(number("v0.10.0") > number("v0.9.9"));
         assert_eq!(number("v01.2.3"), None);
         assert!(!older("v0.9.5"));
+        assert!(!older("v0.9.6"));
         assert!(!older(&format!("v{}", crate::updates::CURRENT)));
     }
     #[test]
