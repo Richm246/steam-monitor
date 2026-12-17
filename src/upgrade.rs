@@ -44,10 +44,10 @@ async fn fetch(tag: &str, private: bool, dir: &Path) -> Result<PathBuf, String> 
     let file = format!("steam-monitor_{version}-1_amd64.deb");
     if private {
         let mut cmd = Command::new("gh");
-        cmd.args(["release", "download", tag, "--repo", "Richm246/steam-monitor", "--pattern", &file, "--pattern", "SHA256SUMS"]).current_dir(dir);
+        cmd.args(["release", "download", tag, "--repo", "Richm246/steam-monitor", "--pattern", &file, "--pattern", "SHA256SUMS", "--pattern", "SHA256SUMS.sig"]).current_dir(dir);
         output(cmd, 180).await?;
     } else {
-        for name in [&file[..], "SHA256SUMS"] {
+        for name in [&file[..], "SHA256SUMS", "SHA256SUMS.sig"] {
             let mut cmd = Command::new("/usr/bin/curl");
             cmd.args(["--disable", "--fail", "--silent", "--show-error", "--location", "--proto", "=https", "--proto-redir", "=https", "--max-time", "180", "--output", name,
                 &format!("https://github.com/Richm246/steam-monitor/releases/download/{tag}/{name}")]).current_dir(dir);
@@ -63,6 +63,7 @@ async fn verify(tag: &str, dir: &Path) -> Result<PathBuf, String> {
     if !regular_file(&dir.join(&file)) || !regular_file(&dir.join("SHA256SUMS")) {
         return Err("Missing or invalid recovery/package files".into());
     }
+    crate::signature::verify_manifest(dir).await?;
     let sums = std::fs::read_to_string(dir.join("SHA256SUMS")).map_err(|_| "Missing release checksums")?;
     let expected = sums.lines().filter_map(|line| line.split_once("  ")).find(|(hash, name)| *name == file && hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())).ok_or("Package checksum missing")?.0;
     let mut cmd = Command::new("/usr/bin/sha256sum");
@@ -106,6 +107,7 @@ fn backup(package: &Path, work: &Path) -> Result<PathBuf, String> {
     let dest = dir.join(package.file_name().ok_or("Invalid package name")?);
     std::fs::copy(package, &dest).map_err(|_| "Cannot save recovery package")?;
     std::fs::copy(work.join("SHA256SUMS"), dir.join("SHA256SUMS")).map_err(|_| "Cannot save recovery checksum")?;
+    std::fs::copy(work.join("SHA256SUMS.sig"), dir.join("SHA256SUMS.sig")).map_err(|_| "Cannot save recovery signature")?;
     Ok(dest)
 }
 
@@ -125,7 +127,7 @@ fn number(tag: &str) -> Option<(u64, u64, u64)> {
 }
 
 fn older(tag: &str) -> bool {
-    matches!((number(tag), number(&format!("v{}", crate::updates::CURRENT))), (Some(a), Some(b)) if a < b)
+    matches!((number(tag), number(&format!("v{}", crate::updates::CURRENT))), (Some(a), Some(b)) if a >= (0, 9, 6) && a < b)
 }
 
 // Only consider previously saved local copies, never arbitrary paths from release notes.
@@ -135,7 +137,7 @@ pub fn find_recovery() -> Option<Recovery> {
     for entry in std::fs::read_dir(root).ok()?.flatten() {
         if !entry.file_type().is_ok_and(|kind| kind.is_dir()) { continue; }
         let dir = entry.path();
-        if !entry.file_name().to_string_lossy().starts_with("steam-monitor-update.") || !regular_file(&dir.join("SHA256SUMS")) { continue; }
+        if !entry.file_name().to_string_lossy().starts_with("steam-monitor-update.") || !regular_file(&dir.join("SHA256SUMS")) || !regular_file(&dir.join("SHA256SUMS.sig")) { continue; }
         let Ok(files) = std::fs::read_dir(&dir) else { continue; };
         for file in files.flatten() {
             if !file.file_type().is_ok_and(|kind| kind.is_file()) { continue; }
@@ -150,7 +152,7 @@ pub fn find_recovery() -> Option<Recovery> {
 
 pub async fn rollback(candidate: Recovery) -> Result<String, String> {
     use std::os::unix::fs::PermissionsExt;
-    if !older(&candidate.tag) { return Err("Recovery version is not older than the running applet.".into()); }
+    if !older(&candidate.tag) { return Err("Recovery version is not eligible for signed rollback.".into()); }
     if installed_version().await? != format!("{}-1", crate::updates::CURRENT) {
         return Err("Installed package differs from running applet. Restart first.".into());
     }
@@ -158,7 +160,7 @@ pub async fn rollback(candidate: Recovery) -> Result<String, String> {
     let file = format!("steam-monitor_{version}-1_amd64.deb");
     // Stage a private copy and recheck it immediately before requesting privilege.
     let staged = work().await?;
-    for name in [&file[..], "SHA256SUMS"] {
+    for name in [&file[..], "SHA256SUMS", "SHA256SUMS.sig"] {
         let source = candidate.directory.join(name);
         if !regular_file(&source) { return Err("Recovery files are missing or invalid.".into()); }
         std::fs::copy(source, staged.0.join(name)).map_err(|_| "Cannot read recovery files")?;
@@ -223,6 +225,7 @@ mod tests {
     fn version_ordering() {
         assert!(number("v0.10.0") > number("v0.9.9"));
         assert_eq!(number("v01.2.3"), None);
+        assert!(!older("v0.9.5"));
         assert!(!older(&format!("v{}", crate::updates::CURRENT)));
     }
     #[test]
