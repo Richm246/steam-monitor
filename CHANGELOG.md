@@ -1,10 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.9.9
 
 - Require a signed release manifest in the standalone installer and generate Arch recipes from trusted source.
 - Stop copying Git author email addresses into Debian package metadata.
 - Add signing-key ignore rules and document experimental distribution support.
+- Test stable release selection, reject malformed version tags, and prevent graphical rollback from 1.x to initial 0.x test builds.
 
 ## 0.9.8
 
