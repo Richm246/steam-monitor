@@ -12,6 +12,8 @@ BuildArch: %{monitor_arch}
 
 Requires: cosmic-panel
 Requires: /usr/bin/notify-send
+Requires: /usr/bin/curl
+Requires: ca-certificates
 Requires: glibc >= 2.39
 
 %description
