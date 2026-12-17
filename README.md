@@ -45,8 +45,15 @@ Tested on Pop!_OS 24.04.
 Steam Monitor uses Steam's unofficial local CEF debugging
 interface on port 8080.
 
-Never expose this debugging interface to the network.
-Only enable debugging if you understand the risks.
+For native Steam, exit the client and launch it with
+`steam -cef-enable-debugging`. If your Steam setup already enables CEF
+debugging (for example through Decky), no additional launch flag is needed.
+The applet connects to 127.0.0.1:8080.
+
+Never expose this debugging interface to the network. Other local
+processes may be able to interact with the Steam client through it.
+Only enable debugging if you understand the risks; restart Steam
+without debugging to disable it.
 
 Steam client updates may affect compatibility.
 Local Steam manifests provide limited fallback information.
@@ -97,7 +104,7 @@ are optional; package changes always require explicit confirmation.
 Public checks use curl and trusted CA certificates; signed package verification requires OpenSSL 3. Private pre-release
 testing is opt-in and uses the existing GitHub CLI login.
 
-The experimental graphical installer supports x86_64 Debian-based
+The graphical installer has been tested on Pop!_OS 24.04 and targets x86_64 Debian-based
 systems using APT and a working polkit authentication agent. It verifies
 the signed release manifest using its pinned Ed25519 public key, then
 checks the downloaded packages against the authenticated checksums and saves the
@@ -124,12 +131,14 @@ pre-releases and versions below 1.0.0. Automatic crash rollback is not implement
 Keep signed recovery packages until the new version is working.
 See [release signing](docs/release-signing.md) for the trust model.
 
-## Roadmap
+## Known limitations and roadmap
 
-- Complete runtime validation of graphical update and rollback.
-- Signed update and rollback runtime tests, including the root-owned Debian installer introduced in v0.9.7.
-- Native package installation tests on Fedora and Arch.
-- Public release and installation documentation.
+- Steam's unofficial debugger may change with Steam client updates.
+- Native Steam paths are supported; Flatpak Steam is not yet supported.
+- Native package installation tests on Fedora and Arch remain outstanding.
+- Graphical package upgrades and recovery currently require the Debian package.
+- Automatic crash recovery is not implemented.
+- The initial 0.x releases are development builds, not supported stable versions.
 
 ## Credits
 
