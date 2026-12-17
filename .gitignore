@@ -25,4 +25,8 @@ debian/*
 .env.*
 *backup*/
 settings.json
+# Never commit private signing keys
+*private*.pem
+*.key
+steam-monitor-signing/
 __pycache__/
