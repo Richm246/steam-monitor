@@ -31,6 +31,26 @@ written in Rust for monitoring and controlling Steam downloads.
 - Persistent preferences
 - Native Rust backend
 
+## Screenshots
+
+### Live download monitoring
+
+<p align="center">
+  <img src="docs/screenshots/download-details.webp" width="420" alt="Live Steam download statistics">
+</p>
+
+### Shader pre-caching
+
+<p align="center">
+  <img src="docs/screenshots/shader-precache.webp" width="320" alt="Shader pre-caching progress">
+</p>
+
+### Compact panel indicator
+
+<p align="center">
+  <img src="docs/screenshots/panel-indicator.webp" width="400" alt="COSMIC panel download indicator">
+</p>
+
 ## Requirements
 
 - Linux with COSMIC Desktop
