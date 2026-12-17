@@ -7,9 +7,11 @@ The maintainer generates the key locally. Never commit, upload, paste,
 or store the private key in GitHub Actions logs. Keep a secure offline
 backup; losing the key requires an explicit trust-key rotation.
 
-The public key is intended to be pinned in the application at build
-time. Until that integration is complete, current experimental versions
-only enforce checksums, not signatures.
+From v0.9.6, the public key is pinned at build time from
+`resources/release-signing-public.pem`. The graphical updater and
+rollback verify the detached signature before trusting package hashes.
+Copied installation commands also use the pinned key. Missing or
+invalid signatures are fatal; no checksum-only fallback is allowed.
 
 ## Signing a build
 
@@ -35,6 +37,14 @@ sha256sum --strict -c SHA256SUMS
 ```
 
 Both commands must succeed. A public key obtained from the same
-untrusted download is not an independent trust anchor. Existing unsigned
-test releases need an explicit migration plan; never silently downgrade
-verification to checksums when a signature is absent or invalid.
+untrusted download is not an independent trust anchor. For the one-time migration from unsigned v0.9.5, verify the signed
+v0.9.6 artifact independently using the locally generated trusted key
+before installing it. Older recovery files remain on disk but versions
+below v0.9.6 cannot be restored through the new graphical updater.
+Subsequent signed upgrades retain the previous signed package and
+manifest for offline rollback.
+
+This protects against tampered release files, not a compromised signing
+key, trusted build environment, or local account. The current updater
+verifies as the desktop user before requesting package-manager privilege;
+privileged-boundary hardening is still under review.
