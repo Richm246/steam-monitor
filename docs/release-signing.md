@@ -45,6 +45,12 @@ Subsequent signed upgrades retain the previous signed package and
 manifest for offline rollback.
 
 This protects against tampered release files, not a compromised signing
-key, trusted build environment, or local account. The current updater
-verifies as the desktop user before requesting package-manager privilege;
-privileged-boundary hardening is still under review.
+key, trusted build environment, or local account. From v0.9.7 the Debian graphical installer verifies twice: as the desktop
+user before requesting authentication, then inside a root-owned private
+staging directory. The installed helper receives only a bounded stream
+and an explicit operation and numeric version. It verifies the pinned
+signature, exact package hash, metadata and installed version before
+invoking APT with fixed options. It is not setuid and still requires
+administrator authorisation. Manual copied commands verify as the
+calling user and do not use this helper. Runtime testing and further
+security review are required before stable release.
