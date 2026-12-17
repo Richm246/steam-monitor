@@ -47,15 +47,15 @@ jobs:
           rustc --version
           cargo --version
 
-      - name: Prepare package metadata
-        run: |
-          git config --local user.email "$(git show -s --format=%ae HEAD)"
-
       - name: Restore Rust build cache
         uses: Swatinem/rust-cache@v2
 
       - name: Check release script syntax
-        run: bash -n packaging/publish-test-release.sh && bash -n packaging/sign-release.sh
+        run: |
+          bash -n packaging/publish-test-release.sh
+          bash -n packaging/sign-release.sh
+          bash -n install.sh
+          bash -n uninstall.sh
 
       - name: Test applet and privileged installer
         run: cargo test --release --locked --bins
