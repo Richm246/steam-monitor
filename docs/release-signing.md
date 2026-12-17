@@ -13,6 +13,25 @@ rollback verify the detached signature before trusting package hashes.
 Copied installation commands also use the pinned key. Missing or
 invalid signatures are fatal; no checksum-only fallback is allowed.
 
+## Publishing an experimental build
+
+Use the reviewed local `packaging/publish-test-release.sh` script with
+an explicit successful workflow run ID and its expected full commit SHA:
+
+```bash
+bash packaging/publish-test-release.sh RUN_ID EXPECTED_COMMIT
+```
+
+The publisher checks the repository, workflow, branch, result and commit;
+reads the version and changelog from that exact commit; verifies the
+package checksums and Debian metadata; and requests explicit approval.
+It signs locally using the encrypted key in the maintainer’s configuration
+directory and verifies against the pinned key before publishing a pre-release.
+Existing tags are refused. It cannot publish a stable release. The private
+key stays on the maintainer’s computer. This is local release automation,
+not unattended signing on GitHub Actions. Review the source before installing
+or updating the local publisher.
+
 ## Signing a build
 
 Download the artifact for the exact reviewed successful workflow run.
@@ -42,7 +61,8 @@ v0.9.6 artifact independently using the locally generated trusted key
 before installing it. Older recovery files remain on disk but versions
 below v0.9.6 cannot be restored through the new graphical updater.
 Subsequent signed upgrades retain the previous signed package and
-manifest for offline rollback.
+manifest for offline rollback. From v0.9.8, graphical recovery requires
+v0.9.7 or newer to avoid removing the hardened installer.
 
 This protects against tampered release files, not a compromised signing
 key, trusted build environment, or local account. From v0.9.7 the Debian graphical installer verifies twice: as the desktop
