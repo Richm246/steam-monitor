@@ -54,6 +54,7 @@ Requires a compatible COSMIC desktop environment.
 Requires Steam for download monitoring.
 Requires notify-send for desktop notifications.
 Requires curl and trusted CA certificates for public release checks.
+Requires OpenSSL 3 for Ed25519 release verification.
 
 This archive is not a self-contained Linux binary.
 Compatible system libraries are required.
