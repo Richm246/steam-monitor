@@ -44,7 +44,7 @@ fn version(s: &str) -> Option<(u64,u64,u64)> {
 
 fn eligible(mode: &str, target: &str, current: &str) -> bool {
     match (version(target), version(current)) {
-        (Some(t), Some(c)) if t >= (0,9,6) => match mode {
+        (Some(t), Some(c)) if t >= (0,9,7) => match mode {
             "upgrade" => t > c,
             "rollback" => t < c,
             _ => false,
@@ -145,8 +145,9 @@ mod tests {
     use super::*;
     #[test]
     fn transitions() {
-        assert!(eligible("upgrade", "0.10.0", "0.9.7"));
-        assert!(eligible("rollback", "0.9.6", "0.9.7"));
+        assert!(eligible("upgrade", "0.10.0", "0.9.8"));
+        assert!(eligible("rollback", "0.9.7", "0.9.8"));
+        assert!(!eligible("rollback", "0.9.6", "0.9.8"));
         for (mode, target) in [("upgrade","0.9.6"),("rollback","0.9.5"),("rollback","0.9.7"),("upgrade","01.2.3"),("upgrade","1.2.3/.."),("anything","1.2.3")] {
             assert!(!eligible(mode, target, "0.9.7"));
         }
