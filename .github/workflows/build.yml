@@ -54,7 +54,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Test update checker
-        run: cargo test --release --locked --bin steam-downloads-applet updates::tests
+        run: cargo test --release --locked --bin steam-downloads-applet
 
       - name: Build Debian package
         run: bash packaging/build-deb.sh
