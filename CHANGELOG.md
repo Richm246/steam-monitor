@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.6
+
+- Pin the maintainer Ed25519 verification key.
+- Require signed release manifests for graphical upgrades, rollback and copied installation commands.
+- Save the signature alongside recovery packages; reject missing or invalid signatures.
+- Exclude pre-signing versions from graphical rollback to prevent loss of signature enforcement.
+- Add automated signature and tampering tests.
+
 ## 0.9.5
 
 - Discover the newest older locally saved Debian recovery package.
